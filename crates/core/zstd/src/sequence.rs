@@ -515,8 +515,8 @@ fn execute_sequences(
             } else {
                 reader.read_bits_fast(state_bits) as usize
             };
-            literal_state.state = fse::raw_entry_new_state(lit_raw)
-                + ((state_val >> (ml_bits + of_bits)) & ((1usize << ll_bits).wrapping_sub(1)));
+            literal_state.state =
+                fse::raw_entry_new_state(lit_raw) + (state_val >> (ml_bits + of_bits));
             match_state.state = fse::raw_entry_new_state(ml_raw)
                 + ((state_val >> of_bits) & ((1usize << ml_bits).wrapping_sub(1)));
             offset_state.state = fse::raw_entry_new_state(off_raw)
