@@ -44,9 +44,7 @@ impl<'a> BitWriter<'a> {
 
     pub(crate) fn close(mut self) {
         self.add(1, 1);
-        self.flush();
-        if self.count > 0 {
-            self.push(self.container.to_le_bytes(), 1);
-        }
+        let bytes = self.count.div_ceil(8) as usize;
+        self.push(self.container.to_le_bytes(), bytes);
     }
 }
