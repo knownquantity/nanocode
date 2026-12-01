@@ -289,12 +289,12 @@ impl SequenceCoder {
             offset_codes[last],
             match_codes[last],
         );
-        for index in (0..last).rev() {
-            let (literal_code, offset_code, match_code) = (
-                literal_codes[index],
-                offset_codes[index],
-                match_codes[index],
-            );
+        let codes = literal_codes
+            .iter()
+            .zip(offset_codes)
+            .zip(match_codes)
+            .zip(sequences[..last].iter());
+        for (((&literal_code, &offset_code), &match_code), sequence) in codes.rev() {
             let (offset_value, offset_bits) = offset_state.next(offset_table, offset_code);
             let (match_value, match_bits) = match_state.next(match_table, match_code);
             let (literal_value, literal_bits) = literal_state.next(literal_table, literal_code);
@@ -303,12 +303,7 @@ impl SequenceCoder {
                 | (mask(match_value, match_bits) << offset_bits)
                 | (mask(literal_value, literal_bits) << state_bits);
             let state_bits = state_bits + literal_bits;
-            let (extra, extra_bits) = extra(
-                &sequences[index],
-                literal_code,
-                offset_code,
-                match_code,
-            );
+            let (extra, extra_bits) = extra(sequence, literal_code, offset_code, match_code);
             if state_bits + extra_bits <= BITS_PER_ADD_MAX {
                 bits.add(states | (extra << state_bits), state_bits + extra_bits);
             } else {
