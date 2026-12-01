@@ -1,5 +1,5 @@
 use super::{
-    bits::BitWriter,
+    bits::{BITS_PER_ADD_MAX, BitWriter},
     fse::{self, CState, CTable},
 };
 
@@ -234,8 +234,38 @@ impl Huffman {
 
     pub(crate) fn encode(&self, out: &mut Vec<u8>, symbols: &[u8]) {
         let mut bits = BitWriter::new(out);
-        for &symbol in symbols.iter().rev() {
-            let symbol = usize::from(symbol);
+        let mut index = symbols.len();
+        while index >= 4 {
+            let first = usize::from(symbols[index - 1]);
+            let second = usize::from(symbols[index - 2]);
+            let third = usize::from(symbols[index - 3]);
+            let fourth = usize::from(symbols[index - 4]);
+            let first_bits = u32::from(self.lengths[first]);
+            let second_bits = u32::from(self.lengths[second]);
+            let third_bits = u32::from(self.lengths[third]);
+            let fourth_bits = u32::from(self.lengths[fourth]);
+            let after_second = first_bits + second_bits;
+            let after_third = after_second + third_bits;
+            let total = after_third + fourth_bits;
+            let value = u64::from(self.codes[first])
+                | (u64::from(self.codes[second]) << first_bits)
+                | (u64::from(self.codes[third]) << after_second)
+                | (u64::from(self.codes[fourth]) << after_third);
+            if total <= BITS_PER_ADD_MAX {
+                bits.add(value, total);
+            } else {
+                for symbol in [first, second, third, fourth] {
+                    bits.add(
+                        u64::from(self.codes[symbol]),
+                        u32::from(self.lengths[symbol]),
+                    );
+                }
+            }
+            index -= 4;
+        }
+        while index > 0 {
+            index -= 1;
+            let symbol = usize::from(symbols[index]);
             bits.add(
                 u64::from(self.codes[symbol]),
                 u32::from(self.lengths[symbol]),
