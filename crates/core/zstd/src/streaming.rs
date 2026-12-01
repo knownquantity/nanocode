@@ -428,7 +428,7 @@ impl StreamingDecoder {
         if !self.in_frame() {
             return;
         }
-        if droppable * 2 >= self.output.len() {
+        if droppable * 4 >= self.output.len() {
             self.output.drain(..droppable);
             self.output_pos -= droppable;
             self.release_history(droppable);
