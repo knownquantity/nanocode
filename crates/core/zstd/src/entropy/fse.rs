@@ -66,16 +66,6 @@ impl Default for SequenceDTable {
         }
     }
 }
-impl SequenceDTable {
-    #[inline(always)]
-    pub(crate) fn get_entry_raw(&self, state: usize) -> Result<u64> {
-        let entry = self
-            .entries
-            .get(state)
-            .ok_or(Error::Corruption("invalid FSE sequence state"))?;
-        Ok(*entry)
-    }
-}
 #[inline(always)]
 pub(crate) const fn raw_entry_nb_additional_bits(raw: u64) -> u32 {
     ((raw >> 24) & 0xFF) as u32

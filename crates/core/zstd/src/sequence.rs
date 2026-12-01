@@ -394,9 +394,15 @@ fn execute_sequences(
     let mut match_state = fse::init_dstate_seq(&mut reader, &tables.seq_ml);
     let padded_literals = literals.padded();
     for index in 0..section.number_of_sequences {
-        let lit_raw = tables.seq_ll.get_entry_raw(literal_state.state)?;
-        let off_raw = tables.seq_of.get_entry_raw(offset_state.state)?;
-        let ml_raw = tables.seq_ml.get_entry_raw(match_state.state)?;
+        let lit_index = literal_state.state;
+        let off_index = offset_state.state;
+        let ml_index = match_state.state;
+        if lit_index | off_index | ml_index >= 1usize << fse::TABLELOG_MAX {
+            return Err(Error::Corruption("invalid FSE sequence state"));
+        }
+        let lit_raw = tables.seq_ll.entries[lit_index];
+        let off_raw = tables.seq_of.entries[off_index];
+        let ml_raw = tables.seq_ml.entries[ml_index];
         let offset_code = fse::raw_entry_nb_additional_bits(off_raw);
         let match_extra_bits = fse::raw_entry_nb_additional_bits(ml_raw);
         let literal_extra_bits = fse::raw_entry_nb_additional_bits(lit_raw);
