@@ -555,6 +555,9 @@ fn copy_literals(
     cursor: usize,
     length: usize,
 ) {
+    if length == 0 {
+        return;
+    }
     let mut copied = 0;
     loop {
         let chunk: [u8; WILD_COPY_BYTES] = padded_literals
