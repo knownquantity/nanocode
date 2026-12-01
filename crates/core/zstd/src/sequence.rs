@@ -388,6 +388,8 @@ fn execute_sequences(
     remaining_block_bytes: &mut usize,
     remaining_output_bytes: &mut usize,
 ) -> Result<()> {
+    let mut position_value = *position;
+    let mut literal_cursor_value = *literal_cursor;
     let mut reader = crate::entropy::bitstream::BitDStream::new(section.bitstream)?;
     let mut literal_state = fse::init_dstate_seq(&mut reader, &tables.seq_ll);
     let mut offset_state = fse::init_dstate_seq(&mut reader, &tables.seq_of);
@@ -429,7 +431,7 @@ fn execute_sequences(
         let match_length = (fse::raw_entry_baseline(ml_raw) + match_extra) as usize;
         let offset_value = (1u32 << offset_code) + offset_extra;
         let total = literal_length + match_length;
-        let literal_end = (*literal_cursor)
+        let literal_end = (literal_cursor_value)
             .checked_add(literal_length)
             .ok_or(Error::OutputSizeOverflow)?;
         if literal_end > literals.len() {
@@ -438,13 +440,13 @@ fn execute_sequences(
             ));
         }
         ensure_decode_output_room(
-            *position,
+            position_value,
             total,
             remaining_block_bytes,
             remaining_output_bytes,
             limit,
         )?;
-        let needed = *position + total + WILD_COPY_SLACK_BYTES;
+        let needed = position_value + total + WILD_COPY_SLACK_BYTES;
         if needed > buffer.len() {
             grow_output(buffer, block_start, needed, buffer_bytes_max);
         }
@@ -477,17 +479,17 @@ fn execute_sequences(
         };
         copy_literals(
             buffer,
-            *position,
+            position_value,
             padded_literals,
-            *literal_cursor,
+            literal_cursor_value,
             literal_length,
         );
-        *position += literal_length;
-        *literal_cursor = literal_end;
-        let produced_in_frame = *position - frame_start;
+        position_value += literal_length;
+        literal_cursor_value = literal_end;
+        let produced_in_frame = position_value - frame_start;
         if offset != 0 && offset <= produced_in_frame && offset <= window_size {
-            copy_match(buffer, *position, *position - offset, match_length);
-            *position += match_length;
+            copy_match(buffer, position_value, position_value - offset, match_length);
+            position_value += match_length;
         } else if let Some(dictionary) = dictionary {
             let available_history = dictionary
                 .len()
@@ -500,13 +502,13 @@ fn execute_sequences(
             }
             copy_match_from_dictionary(
                 buffer,
-                *position,
+                position_value,
                 frame_start,
                 dictionary,
                 offset,
                 match_length,
             );
-            *position += match_length;
+            position_value += match_length;
         } else {
             return Err(Error::Corruption(
                 "sequence offset exceeds the available history window",
@@ -533,6 +535,8 @@ fn execute_sequences(
             return Err(Error::Corruption("sequence bitstream overflow"));
         }
     }
+    *position = position_value;
+    *literal_cursor = literal_cursor_value;
     if !reader.end_of_stream() {
         return Err(Error::Corruption(
             "sequence bitstream was not fully consumed",
