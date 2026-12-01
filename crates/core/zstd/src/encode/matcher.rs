@@ -26,6 +26,12 @@ fn read64(data: &[u8], at: usize) -> u64 {
 }
 
 #[inline]
+fn read128(data: &[u8], at: usize) -> u128 {
+    let word: [u8; 16] = data[at..at + 16].try_into().expect("sixteen bytes");
+    u128::from_le_bytes(word)
+}
+
+#[inline]
 const fn hash(word: u64, bytes: u32, log: u32) -> usize {
     ((word << (64 - 8 * bytes)).wrapping_mul(HASH_MULTIPLIER) >> (64 - log)) as usize
 }
@@ -43,6 +49,13 @@ const fn entry_position(entry: u64) -> usize {
 #[inline(always)]
 fn common(data: &[u8], earlier: usize, current: usize, end: usize) -> usize {
     let mut length = 0;
+    while current + length + 16 <= end {
+        let difference = read128(data, earlier + length) ^ read128(data, current + length);
+        if difference != 0 {
+            return length + (difference.trailing_zeros() / 8) as usize;
+        }
+        length += 16;
+    }
     while current + length + 8 <= end {
         let difference = read64(data, earlier + length) ^ read64(data, current + length);
         if difference != 0 {
