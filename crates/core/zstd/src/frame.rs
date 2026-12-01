@@ -2,6 +2,7 @@ use crate::{
     block::BLOCK_SIZE_MAX,
     error::{Error, Result},
 };
+use std::fmt;
 pub const ZSTD_MAGIC_NUMBER: u32 = 0xFD2F_B528;
 pub const SKIPPABLE_MAGIC_BASE: u32 = 0x184D_2A50;
 const RESERVED_BIT: u8 = 1 << 3;
@@ -19,12 +20,26 @@ impl Format {
         }
     }
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum FrameHeader {
     Zstandard(ZstandardFrameHeader),
     Skippable(SkippableFrame),
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+impl fmt::Debug for FrameHeader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if f.alternate() {
+            return match self {
+                Self::Zstandard(header) => f.debug_tuple("Zstandard").field(header).finish(),
+                Self::Skippable(frame) => f.debug_tuple("Skippable").field(frame).finish(),
+            };
+        }
+        match self {
+            Self::Zstandard(header) => write!(f, "Zstandard({header:?})"),
+            Self::Skippable(frame) => write!(f, "Skippable({frame:?})"),
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ZstandardFrameHeader {
     pub header_size: usize,
     pub window_size: u64,
@@ -34,11 +49,55 @@ pub struct ZstandardFrameHeader {
     pub checksum: bool,
     pub single_segment: bool,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+impl fmt::Debug for ZstandardFrameHeader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if f.alternate() {
+            return f
+                .debug_struct("ZstandardFrameHeader")
+                .field("header_size", &self.header_size)
+                .field("window_size", &self.window_size)
+                .field("block_size_max", &self.block_size_max)
+                .field("content_size", &self.content_size)
+                .field("dictionary_id", &self.dictionary_id)
+                .field("checksum", &self.checksum)
+                .field("single_segment", &self.single_segment)
+                .finish();
+        }
+        write!(
+            f,
+            "ZstandardFrameHeader {{ header_size: {}, window_size: {}, block_size_max: {}, content_size: {:?}, dictionary_id: {:?}, checksum: {}, single_segment: {} }}",
+            self.header_size,
+            self.window_size,
+            self.block_size_max,
+            self.content_size,
+            self.dictionary_id,
+            self.checksum,
+            self.single_segment
+        )
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct SkippableFrame {
     pub header_size: usize,
     pub magic_variant: u8,
     pub size: u32,
+}
+impl fmt::Debug for SkippableFrame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if f.alternate() {
+            return f
+                .debug_struct("SkippableFrame")
+                .field("header_size", &self.header_size)
+                .field("magic_variant", &self.magic_variant)
+                .field("size", &self.size)
+                .finish();
+        }
+        write!(
+            f,
+            "SkippableFrame {{ header_size: {}, magic_variant: {}, size: {} }}",
+            self.header_size, self.magic_variant, self.size
+        )
+    }
 }
 pub fn parse_frame_header(src: &[u8]) -> Result<FrameHeader> {
     parse_frame_header_with_format(src, Format::Zstd1)

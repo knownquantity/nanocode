@@ -2,6 +2,7 @@ use crate::{
     error::{Error, Result},
     frame::read_u24_le,
 };
+use std::fmt;
 pub const BLOCK_SIZE_MAX: usize = 128 * 1024;
 pub const BLOCK_HEADER_SIZE: usize = 3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,11 +11,28 @@ pub enum BlockType {
     Rle,
     Compressed,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct BlockHeader {
     pub last_block: bool,
     pub block_type: BlockType,
     pub block_size: u32,
+}
+impl fmt::Debug for BlockHeader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if f.alternate() {
+            return f
+                .debug_struct("BlockHeader")
+                .field("last_block", &self.last_block)
+                .field("block_type", &self.block_type)
+                .field("block_size", &self.block_size)
+                .finish();
+        }
+        write!(
+            f,
+            "BlockHeader {{ last_block: {}, block_type: {:?}, block_size: {} }}",
+            self.last_block, self.block_type, self.block_size
+        )
+    }
 }
 impl BlockHeader {
     pub const SIZE: usize = BLOCK_HEADER_SIZE;
