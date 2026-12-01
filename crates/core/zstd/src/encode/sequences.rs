@@ -141,7 +141,7 @@ fn match_code(length: u32) -> u8 {
 pub(crate) struct SequenceCoder {
     committed: [Option<Table>; 3],
     pending: [Option<Table>; 3],
-    codes: [Vec<u8>; 3],
+    codes: Vec<u32>,
     tables: [CTable; 3],
     spread: Vec<u8>,
     description: Vec<u8>,
@@ -175,10 +175,7 @@ impl SequenceCoder {
         }
         let mut covered = 0_usize;
         let mut counts = [[0_u32; SYMBOLS]; 3];
-        for codes in &mut self.codes {
-            codes.clear();
-        }
-        let [literal_codes, offset_codes, match_codes] = &mut self.codes;
+        self.codes.clear();
         for sequence in sequences {
             assert!(
                 sequence.match_length >= 3,
@@ -192,15 +189,15 @@ impl SequenceCoder {
             counts[1][usize::from(offset)] += 1;
             counts[2][usize::from(matched)] += 1;
             covered += sequence.match_length as usize;
-            literal_codes.push(literal);
-            offset_codes.push(offset);
-            match_codes.push(matched);
+            self.codes.push(
+                u32::from(literal) | (u32::from(offset) << 8) | (u32::from(matched) << 16),
+            );
         }
         let modes_at = out.len();
         out.push(0);
         let mut modes = 0_u8;
         for (index, kind) in Kind::ALL.into_iter().enumerate() {
-            let mode = self.choose(index, kind, &counts[index], out);
+            let mode = self.choose(index, kind, &counts[index], count, out);
             modes |= (mode as u8) << (6 - 2 * index);
         }
         out[modes_at] = modes;
@@ -213,9 +210,9 @@ impl SequenceCoder {
         index: usize,
         kind: Kind,
         counts: &[u32],
+        total: usize,
         out: &mut Vec<u8>,
     ) -> Mode {
-        let total = self.codes[index].len();
         let max_symbol = counts.iter().rposition(|&n| n > 0).unwrap_or(0);
         assert!(max_symbol < kind.symbols(), "a code is in its alphabet");
         if counts[max_symbol] as usize == total {
@@ -304,26 +301,28 @@ impl SequenceCoder {
     }
 
     fn encode(&self, out: &mut Vec<u8>, sequences: &[Sequence]) {
-        let [literal_codes, offset_codes, match_codes] = &self.codes;
         let [literal_table, offset_table, match_table] = &self.tables;
         let last = sequences.len() - 1;
+        let last_codes = self.codes[last];
+        let last_literal = last_codes as u8;
+        let last_offset = (last_codes >> 8) as u8;
+        let last_match = (last_codes >> 16) as u8;
         let mut bits = BitWriter::new(out);
-        let mut match_state = CState::new(match_table, match_codes[last]);
-        let mut offset_state = CState::new(offset_table, offset_codes[last]);
-        let mut literal_state = CState::new(literal_table, literal_codes[last]);
+        let mut match_state = CState::new(match_table, last_match);
+        let mut offset_state = CState::new(offset_table, last_offset);
+        let mut literal_state = CState::new(literal_table, last_literal);
         add_extra(
             &mut bits,
             &sequences[last],
-            literal_codes[last],
-            offset_codes[last],
-            match_codes[last],
+            last_literal,
+            last_offset,
+            last_match,
         );
-        let codes = literal_codes
-            .iter()
-            .zip(offset_codes)
-            .zip(match_codes)
-            .zip(sequences[..last].iter());
-        for (((&literal_code, &offset_code), &match_code), sequence) in codes.rev() {
+        let codes = self.codes[..last].iter().zip(sequences[..last].iter());
+        for (&packed, sequence) in codes.rev() {
+            let literal_code = packed as u8;
+            let offset_code = (packed >> 8) as u8;
+            let match_code = (packed >> 16) as u8;
             let (offset_value, offset_bits) = offset_state.next(offset_table, offset_code);
             let (match_value, match_bits) = match_state.next(match_table, match_code);
             let (literal_value, literal_bits) = literal_state.next(literal_table, literal_code);
