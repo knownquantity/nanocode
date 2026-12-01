@@ -360,12 +360,17 @@ impl CState {
     #[inline]
     pub(crate) fn encode(&mut self, bits: &mut BitWriter<'_>, table: &CTable, symbol: u8) {
         let (value, bits_out) = self.next(table, symbol);
-        bits.add(value, bits_out);
+        bits.add(value & low_mask(bits_out), bits_out);
     }
 
     pub(crate) fn flush(&self, bits: &mut BitWriter<'_>, table: &CTable) {
-        bits.add(u64::from(self.0), table.table_log);
+        bits.add(u64::from(self.0) & low_mask(table.table_log), table.table_log);
     }
+}
+
+#[inline]
+const fn low_mask(bits: u32) -> u64 {
+    (1_u64 << bits).wrapping_sub(1)
 }
 
 pub(crate) fn cost_bits(

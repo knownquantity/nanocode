@@ -18,11 +18,11 @@ impl<'a> BitWriter<'a> {
     #[inline]
     pub(crate) fn add(&mut self, value: u64, bits: u32) {
         debug_assert!(bits <= BITS_PER_ADD_MAX, "{bits} bits added at once");
+        debug_assert!(value >> bits == 0, "the value fits the bits added");
         if self.count + bits >= u64::BITS {
             self.flush();
         }
-        let mask = (1_u64 << bits).wrapping_sub(1);
-        self.container |= (value & mask) << self.count;
+        self.container |= value << self.count;
         self.count += bits;
     }
 
