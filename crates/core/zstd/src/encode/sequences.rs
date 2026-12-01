@@ -93,6 +93,32 @@ static LITERAL_CODES: [u8; LITERAL_CODE_TABLE] = code_table(&LITERAL_LENGTH_BASE
 static MATCH_CODES: [u8; MATCH_CODE_TABLE] = code_table(&MATCH_LENGTH_BASELINES, 3);
 const LITERAL_CODE_DELTA: u32 = 19;
 const MATCH_CODE_DELTA: u32 = 36;
+const SYMBOLS: usize = 256;
+
+const fn padded_bases(src: &[u32]) -> [u32; SYMBOLS] {
+    let mut table = [0_u32; SYMBOLS];
+    let mut index = 0;
+    while index < src.len() {
+        table[index] = src[index];
+        index += 1;
+    }
+    table
+}
+
+const fn padded_bits(src: &[u8]) -> [u8; SYMBOLS] {
+    let mut table = [0_u8; SYMBOLS];
+    let mut index = 0;
+    while index < src.len() {
+        table[index] = src[index];
+        index += 1;
+    }
+    table
+}
+
+static LITERAL_BASES: [u32; SYMBOLS] = padded_bases(&LITERAL_LENGTH_BASELINES);
+static LITERAL_BITS: [u8; SYMBOLS] = padded_bits(&LITERAL_LENGTH_EXTRA_BITS);
+static MATCH_BASES: [u32; SYMBOLS] = padded_bases(&MATCH_LENGTH_BASELINES);
+static MATCH_BITS: [u8; SYMBOLS] = padded_bits(&MATCH_LENGTH_EXTRA_BITS);
 
 #[inline]
 fn literal_code(length: u32) -> u8 {
@@ -148,7 +174,7 @@ impl SequenceCoder {
             return 0;
         }
         let mut covered = 0_usize;
-        let mut counts = [[0_u32; MATCH_LENGTH_BASELINES.len()]; 3];
+        let mut counts = [[0_u32; SYMBOLS]; 3];
         for codes in &mut self.codes {
             codes.clear();
         }
@@ -186,7 +212,7 @@ impl SequenceCoder {
         &mut self,
         index: usize,
         kind: Kind,
-        counts: &[u32; MATCH_LENGTH_BASELINES.len()],
+        counts: &[u32],
         out: &mut Vec<u8>,
     ) -> Mode {
         let total = self.codes[index].len();
@@ -355,10 +381,10 @@ fn extra(
 ) -> (u64, u32) {
     let literal_code = usize::from(literal_code);
     let match_code = usize::from(match_code);
-    let literal_bits = u32::from(LITERAL_LENGTH_EXTRA_BITS[literal_code]);
-    let match_bits = u32::from(MATCH_LENGTH_EXTRA_BITS[match_code]);
-    let literal_extra = u64::from(sequence.literal_length - LITERAL_LENGTH_BASELINES[literal_code]);
-    let match_extra = u64::from(sequence.match_length - MATCH_LENGTH_BASELINES[match_code]);
+    let literal_bits = u32::from(LITERAL_BITS[literal_code]);
+    let match_bits = u32::from(MATCH_BITS[match_code]);
+    let literal_extra = u64::from(sequence.literal_length - LITERAL_BASES[literal_code]);
+    let match_extra = u64::from(sequence.match_length - MATCH_BASES[match_code]);
     let offset_bits = u32::from(offset_code);
     let value = literal_extra
         | (match_extra << literal_bits)
