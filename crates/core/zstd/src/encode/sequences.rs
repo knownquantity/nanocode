@@ -1,5 +1,5 @@
 use super::{
-    bits::BitWriter,
+    bits::{BITS_PER_ADD_MAX, BitWriter},
     fse::{self, CState, CTable},
 };
 use crate::sequence::{
@@ -295,22 +295,37 @@ impl SequenceCoder {
                 offset_codes[index],
                 match_codes[index],
             );
-            offset_state.encode(&mut bits, offset_table, offset_code);
-            match_state.encode(&mut bits, match_table, match_code);
-            literal_state.encode(&mut bits, literal_table, literal_code);
-            add_extra(
-                &mut bits,
+            let (offset_value, offset_bits) = offset_state.next(offset_table, offset_code);
+            let (match_value, match_bits) = match_state.next(match_table, match_code);
+            let (literal_value, literal_bits) = literal_state.next(literal_table, literal_code);
+            let state_bits = offset_bits + match_bits;
+            let states = mask(offset_value, offset_bits)
+                | (mask(match_value, match_bits) << offset_bits)
+                | (mask(literal_value, literal_bits) << state_bits);
+            let state_bits = state_bits + literal_bits;
+            let (extra, extra_bits) = extra(
                 &sequences[index],
                 literal_code,
                 offset_code,
                 match_code,
             );
+            if state_bits + extra_bits <= BITS_PER_ADD_MAX {
+                bits.add(states | (extra << state_bits), state_bits + extra_bits);
+            } else {
+                bits.add(states, state_bits);
+                bits.add(extra, extra_bits);
+            }
         }
         match_state.flush(&mut bits, match_table);
         offset_state.flush(&mut bits, offset_table);
         literal_state.flush(&mut bits, literal_table);
         bits.close();
     }
+}
+
+#[inline]
+const fn mask(value: u64, bits: u32) -> u64 {
+    value & ((1_u64 << bits).wrapping_sub(1))
 }
 
 #[inline]
@@ -321,18 +336,26 @@ fn add_extra(
     offset_code: u8,
     match_code: u8,
 ) {
+    let (value, bits_out) = extra(sequence, literal_code, offset_code, match_code);
+    bits.add(value, bits_out);
+}
+
+#[inline]
+fn extra(
+    sequence: &Sequence,
+    literal_code: u8,
+    offset_code: u8,
+    match_code: u8,
+) -> (u64, u32) {
     let literal_code = usize::from(literal_code);
     let match_code = usize::from(match_code);
     let literal_bits = u32::from(LITERAL_LENGTH_EXTRA_BITS[literal_code]);
     let match_bits = u32::from(MATCH_LENGTH_EXTRA_BITS[match_code]);
     let literal_extra = u64::from(sequence.literal_length - LITERAL_LENGTH_BASELINES[literal_code]);
     let match_extra = u64::from(sequence.match_length - MATCH_LENGTH_BASELINES[match_code]);
-    bits.add(
-        literal_extra | (match_extra << literal_bits),
-        literal_bits + match_bits,
-    );
-    bits.add(
-        u64::from(sequence.offset_base - (1 << offset_code)),
-        u32::from(offset_code),
-    );
+    let offset_bits = u32::from(offset_code);
+    let value = literal_extra
+        | (match_extra << literal_bits)
+        | (u64::from(sequence.offset_base - (1 << offset_bits)) << (literal_bits + match_bits));
+    (value, literal_bits + match_bits + offset_bits)
 }

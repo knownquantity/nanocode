@@ -349,12 +349,19 @@ impl CState {
     }
 
     #[inline]
-    pub(crate) fn encode(&mut self, bits: &mut BitWriter<'_>, table: &CTable, symbol: u8) {
+    pub(crate) fn next(&mut self, table: &CTable, symbol: u8) -> (u64, u32) {
         let transform = table.transforms[usize::from(symbol)];
         let bits_out = (self.0 + transform.delta_bits) >> 16;
-        bits.add(u64::from(self.0), bits_out);
+        let value = u64::from(self.0);
         let index = ((self.0 >> bits_out) as i32 + transform.delta_state) as usize;
         self.0 = u32::from(table.states[index]);
+        (value, bits_out)
+    }
+
+    #[inline]
+    pub(crate) fn encode(&mut self, bits: &mut BitWriter<'_>, table: &CTable, symbol: u8) {
+        let (value, bits_out) = self.next(table, symbol);
+        bits.add(value, bits_out);
     }
 
     pub(crate) fn flush(&self, bits: &mut BitWriter<'_>, table: &CTable) {
