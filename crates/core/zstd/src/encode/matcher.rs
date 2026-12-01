@@ -46,6 +46,23 @@ const fn entry_position(entry: u64) -> usize {
     entry as u32 as usize
 }
 
+const POSITION_MASK: u32 = 0x00FF_FFFF;
+
+#[inline]
+const fn compact_entry(position: usize, word: u64) -> u32 {
+    position as u32 | (((word >> 56) as u32) << 24)
+}
+
+#[inline]
+const fn compact_position(entry: u32) -> usize {
+    (entry & POSITION_MASK) as usize
+}
+
+#[inline]
+const fn short_entry(position: usize, word: u64) -> u32 {
+    position as u32 | ((word as u32 >> 24) << 24)
+}
+
 #[inline(always)]
 fn common(data: &[u8], earlier: usize, current: usize, end: usize) -> usize {
     let mut length = 0;
@@ -158,6 +175,7 @@ impl Emitter {
 
 pub(crate) struct Matcher {
     hash_log: u32,
+    compact: bool,
     chain_log: u32,
     match_bytes: u32,
     distance_max: usize,
@@ -176,17 +194,23 @@ impl Matcher {
         chain_log: u32,
         match_min: u32,
         distance_max: usize,
+        compact: bool,
     ) -> Self {
         let tables = match strategy {
             Strategy::Fast => Tables::Fast(vec![0; 1 << hash_log]),
             Strategy::DoubleFast => Tables::DoubleFast {
                 long: vec![0; 1 << hash_log],
                 short: vec![0; 1 << chain_log],
-                tags: vec![0; 1 << hash_log],
+                tags: if compact {
+                    Vec::new()
+                } else {
+                    vec![0; 1 << hash_log]
+                },
             },
         };
         Self {
             hash_log,
+            compact,
             chain_log,
             match_bytes: match_min.clamp(4, 7),
             distance_max,
@@ -207,12 +231,21 @@ impl Matcher {
                 }
             }
             Tables::DoubleFast { long, short, tags } => {
+                if self.compact && data.len() >= HASH_READ_SIZE {
+                    short.fill(short_entry(0, u64::from(read32(data, 0))));
+                }
                 for position in 0..last {
                     let word = read64(data, position);
                     let slot = hash(word, LONG_MATCH, self.hash_log);
-                    long[slot] = position as u32;
-                    tags[slot] = (word >> 56) as u8;
-                    short[hash(word, self.match_bytes, self.chain_log)] = position as u32;
+                    let short_slot = hash(word, self.match_bytes, self.chain_log);
+                    if self.compact {
+                        long[slot] = compact_entry(position, word);
+                        short[short_slot] = short_entry(position, word);
+                    } else {
+                        long[slot] = position as u32;
+                        tags[slot] = (word >> 56) as u8;
+                        short[short_slot] = position as u32;
+                    }
                 }
             }
         }
@@ -238,19 +271,44 @@ impl Matcher {
                 end,
                 emitter,
             ),
-            Tables::DoubleFast { long, short, tags } => double_fast(
-                long,
-                short,
-                tags,
-                self.hash_log,
-                self.chain_log,
-                self.match_bytes,
-                self.distance_max,
-                data,
-                start,
-                end,
-                emitter,
-            ),
+            Tables::DoubleFast { long, short, tags } => {
+                let compact = self.compact;
+                let (hash_log, chain_log, match_bytes, distance_max) = (
+                    self.hash_log,
+                    self.chain_log,
+                    self.match_bytes,
+                    self.distance_max,
+                );
+                if compact {
+                    double_fast::<true>(
+                        long,
+                        short,
+                        tags,
+                        hash_log,
+                        chain_log,
+                        match_bytes,
+                        distance_max,
+                        data,
+                        start,
+                        end,
+                        emitter,
+                    )
+                } else {
+                    double_fast::<false>(
+                        long,
+                        short,
+                        tags,
+                        hash_log,
+                        chain_log,
+                        match_bytes,
+                        distance_max,
+                        data,
+                        start,
+                        end,
+                        emitter,
+                    )
+                }
+            }
         }
     }
 }
@@ -339,7 +397,57 @@ fn fast(
     emitter.tail(data, anchor, end);
 }
 
-fn double_fast(
+#[inline(always)]
+fn long_get<const COMPACT: bool>(long: &[u32], tags: &[u8], slot: usize) -> (usize, u8) {
+    if COMPACT {
+        let entry = long[slot];
+        (compact_position(entry), (entry >> 24) as u8)
+    } else {
+        (long[slot] as usize, tags[slot])
+    }
+}
+
+#[inline(always)]
+fn long_set<const COMPACT: bool>(
+    long: &mut [u32],
+    tags: &mut [u8],
+    slot: usize,
+    position: usize,
+    word: u64,
+) {
+    if COMPACT {
+        long[slot] = compact_entry(position, word);
+    } else {
+        long[slot] = position as u32;
+        tags[slot] = (word >> 56) as u8;
+    }
+}
+
+#[inline(always)]
+fn short_get<const COMPACT: bool>(short: &[u32], slot: usize) -> (usize, u8) {
+    let entry = short[slot];
+    if COMPACT {
+        (compact_position(entry), (entry >> 24) as u8)
+    } else {
+        (entry as usize, 0)
+    }
+}
+
+#[inline(always)]
+fn short_set<const COMPACT: bool>(
+    short: &mut [u32],
+    slot: usize,
+    position: usize,
+    word: u64,
+) {
+    short[slot] = if COMPACT {
+        short_entry(position, word)
+    } else {
+        position as u32
+    };
+}
+
+fn double_fast<const COMPACT: bool>(
     long: &mut [u32],
     short: &mut [u32],
     tags: &mut [u8],
@@ -367,12 +475,10 @@ fn double_fast(
         let word = read64(data, position);
         let long_slot = hash(word, LONG_MATCH, long_log) & long_mask;
         let short_slot = hash(word, bytes, short_log) & short_mask;
-        let long_candidate = long[long_slot] as usize;
-        let long_tag = tags[long_slot];
-        let short_candidate = short[short_slot] as usize;
-        long[long_slot] = position as u32;
-        tags[long_slot] = (word >> 56) as u8;
-        short[short_slot] = position as u32;
+        let (long_candidate, long_tag) = long_get::<COMPACT>(long, tags, long_slot);
+        let (short_candidate, short_tag) = short_get::<COMPACT>(short, short_slot);
+        long_set::<COMPACT>(long, tags, long_slot, position, word);
+        short_set::<COMPACT>(short, short_slot, position, word);
         let first = emitter.repeats[0];
         let (at, earlier, length) = if repeat_word(
             distance_max,
@@ -394,15 +500,14 @@ fn double_fast(
                 8 + common(data, long_candidate + 8, position + 8, end),
             )
         } else if reaches(distance_max, short_candidate, position)
+            && (!COMPACT || short_tag == (word as u32 >> 24) as u8)
             && read32(data, short_candidate) == word as u32
         {
             let next = position + 1;
             let next_word = read64(data, next);
             let next_slot = hash(next_word, LONG_MATCH, long_log) & long_mask;
-            let next_candidate = long[next_slot] as usize;
-            let next_tag = tags[next_slot];
-            long[next_slot] = next as u32;
-            tags[next_slot] = (next_word >> 56) as u8;
+            let (next_candidate, next_tag) = long_get::<COMPACT>(long, tags, next_slot);
+            long_set::<COMPACT>(long, tags, next_slot, next, next_word);
             if reaches(distance_max, next_candidate, next)
                 && next_tag == (next_word >> 56) as u8
                 && read64(data, next_candidate) == next_word
@@ -436,16 +541,25 @@ fn double_fast(
             let inserted = searched + 2;
             let inserted_word = read64(data, inserted);
             let inserted_slot = hash(inserted_word, LONG_MATCH, long_log) & long_mask;
-            long[inserted_slot] = inserted as u32;
-            tags[inserted_slot] = (inserted_word >> 56) as u8;
-            short[hash(inserted_word, bytes, short_log) & short_mask] = inserted as u32;
+            long_set::<COMPACT>(long, tags, inserted_slot, inserted, inserted_word);
+            short_set::<COMPACT>(
+                short,
+                hash(inserted_word, bytes, short_log) & short_mask,
+                inserted,
+                inserted_word,
+            );
             let behind = position - 2;
             let behind_word = read64(data, behind);
             let behind_slot = hash(behind_word, LONG_MATCH, long_log) & long_mask;
-            long[behind_slot] = behind as u32;
-            tags[behind_slot] = (behind_word >> 56) as u8;
+            long_set::<COMPACT>(long, tags, behind_slot, behind, behind_word);
             let previous = position - 1;
-            short[hash(read64(data, previous), bytes, short_log) & short_mask] = previous as u32;
+            let previous_word = read64(data, previous);
+            short_set::<COMPACT>(
+                short,
+                hash(previous_word, bytes, short_log) & short_mask,
+                previous,
+                previous_word,
+            );
             while position <= limit {
                 let word = read64(data, position);
                 if !repeat_word(
@@ -460,9 +574,13 @@ fn double_fast(
                 let offset = emitter.repeats[1] as usize;
                 let length = 4 + common(data, position - offset + 4, position + 4, end);
                 let slot = hash(word, LONG_MATCH, long_log) & long_mask;
-                long[slot] = position as u32;
-                tags[slot] = (word >> 56) as u8;
-                short[hash(word, bytes, short_log) & short_mask] = position as u32;
+                long_set::<COMPACT>(long, tags, slot, position, word);
+                short_set::<COMPACT>(
+                    short,
+                    hash(word, bytes, short_log) & short_mask,
+                    position,
+                    word,
+                );
                 emitter.emit(data, anchor, position, offset, length);
                 position += length;
                 anchor = position;

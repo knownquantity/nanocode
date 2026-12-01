@@ -122,6 +122,7 @@ pub fn compress_with_dictionary(content: &[u8], dictionary: &[u8], level: i32) -
             chosen.chain_log,
             chosen.match_min,
             distance_max,
+            data.len() <= (u32::MAX >> 8) as usize,
         ),
         emitter: Emitter::new(BLOCK_SIZE_MAX),
         sequences: SequenceCoder::default(),
