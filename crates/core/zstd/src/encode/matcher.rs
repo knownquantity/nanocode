@@ -15,20 +15,20 @@ pub(crate) enum Strategy {
 
 #[inline]
 fn read32(data: &[u8], at: usize) -> u32 {
-    let word: [u8; 4] = data[at..at + 4].try_into().expect("four bytes");
-    u32::from_le_bytes(word)
+    let word = data[at..].first_chunk::<4>().expect("four bytes");
+    u32::from_le_bytes(*word)
 }
 
 #[inline]
 fn read64(data: &[u8], at: usize) -> u64 {
-    let word: [u8; 8] = data[at..at + 8].try_into().expect("eight bytes");
-    u64::from_le_bytes(word)
+    let word = data[at..].first_chunk::<8>().expect("eight bytes");
+    u64::from_le_bytes(*word)
 }
 
 #[inline]
 fn read128(data: &[u8], at: usize) -> u128 {
-    let word: [u8; 16] = data[at..at + 16].try_into().expect("sixteen bytes");
-    u128::from_le_bytes(word)
+    let word = data[at..].first_chunk::<16>().expect("sixteen bytes");
+    u128::from_le_bytes(*word)
 }
 
 #[inline]
