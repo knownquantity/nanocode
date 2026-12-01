@@ -489,33 +489,6 @@ fn execute_sequences<const LIMITED: bool>(
             ml_raw = ml_entries[next_ml_index];
         }
         let total = literal_length + match_length;
-        let literal_end = (literal_cursor_value)
-            .checked_add(literal_length)
-            .ok_or(Error::OutputSizeOverflow)?;
-        if literal_end > literals_len {
-            return Err(Error::Corruption(
-                "sequence literal length exceeds literals buffer",
-            ));
-        }
-        if LIMITED {
-            ensure_decode_output_room(
-                position_value,
-                total,
-                remaining_block_bytes,
-                remaining_output_bytes,
-                limit,
-            )?;
-        }
-        let needed = position_value + total + WILD_COPY_SLACK_BYTES;
-        if needed > buffer_len {
-            if !LIMITED && needed > buffer_bytes_max {
-                return Err(corruption_error(
-                    "compressed block output exceeds the frame block size limit",
-                ));
-            }
-            grow_output(buffer, block_start, needed, buffer_bytes_max);
-            buffer_len = buffer.len();
-        }
         let [rep1, rep2, rep3] = repeat_values;
         let offset = if offset_value > 3 {
             let offset = offset_value - 3;
@@ -543,42 +516,84 @@ fn execute_sequences<const LIMITED: bool>(
                 }
             }
         };
-        copy_literals(
-            buffer,
-            position_value,
-            padded_literals,
-            literal_cursor_value,
-            literal_length,
-        );
-        position_value += literal_length;
-        literal_cursor_value = literal_end;
         let produced_in_frame = position_value - frame_start;
-        if offset != 0 && offset <= produced_in_frame && offset <= window_size {
-            copy_match(buffer, position_value, position_value - offset, match_length);
+        let fast_needed = position_value + total + WILD_COPY_SLACK_BYTES;
+        if !LIMITED
+            && literal_length == 0
+            && match_length <= WIDE_COPY_BYTES
+            && offset >= WIDE_COPY_BYTES
+            && offset <= produced_in_frame
+            && offset <= window_size
+            && fast_needed <= buffer_len
+        {
+            let chunk = read_chunk::<WIDE_COPY_BYTES>(buffer, position_value - offset);
+            write_chunk::<WIDE_COPY_BYTES>(buffer, position_value, chunk);
             position_value += match_length;
-        } else if let Some(dictionary) = dictionary {
-            let available_history = dictionary
-                .len()
-                .checked_add(produced_in_frame)
+        } else {
+            let literal_end = (literal_cursor_value)
+                .checked_add(literal_length)
                 .ok_or(Error::OutputSizeOverflow)?;
-            if offset == 0 || offset > available_history || produced_in_frame > window_size {
+            if literal_end > literals_len {
+                return Err(Error::Corruption(
+                    "sequence literal length exceeds literals buffer",
+                ));
+            }
+            if LIMITED {
+                ensure_decode_output_room(
+                    position_value,
+                    total,
+                    remaining_block_bytes,
+                    remaining_output_bytes,
+                    limit,
+                )?;
+            }
+            let needed = position_value + total + WILD_COPY_SLACK_BYTES;
+            if needed > buffer_len {
+                if !LIMITED && needed > buffer_bytes_max {
+                    return Err(corruption_error(
+                        "compressed block output exceeds the frame block size limit",
+                    ));
+                }
+                grow_output(buffer, block_start, needed, buffer_bytes_max);
+                buffer_len = buffer.len();
+            }
+            copy_literals(
+                buffer,
+                position_value,
+                padded_literals,
+                literal_cursor_value,
+                literal_length,
+            );
+            position_value += literal_length;
+            literal_cursor_value = literal_end;
+            let produced = produced_in_frame + literal_length;
+            if offset != 0 && offset <= produced && offset <= window_size {
+                copy_match(buffer, position_value, position_value - offset, match_length);
+                position_value += match_length;
+            } else if let Some(dictionary) = dictionary {
+                let available_history = dictionary
+                    .len()
+                    .checked_add(produced)
+                    .ok_or(Error::OutputSizeOverflow)?;
+                if offset == 0 || offset > available_history || produced > window_size {
+                    return Err(Error::Corruption(
+                        "sequence offset exceeds the available history window",
+                    ));
+                }
+                copy_match_from_dictionary(
+                    buffer,
+                    position_value,
+                    frame_start,
+                    dictionary,
+                    offset,
+                    match_length,
+                );
+                position_value += match_length;
+            } else {
                 return Err(Error::Corruption(
                     "sequence offset exceeds the available history window",
                 ));
             }
-            copy_match_from_dictionary(
-                buffer,
-                position_value,
-                frame_start,
-                dictionary,
-                offset,
-                match_length,
-            );
-            position_value += match_length;
-        } else {
-            return Err(Error::Corruption(
-                "sequence offset exceeds the available history window",
-            ));
         }
         if reader.reload() == BitDStreamStatus::Overflow {
             return Err(Error::Corruption("sequence bitstream overflow"));
