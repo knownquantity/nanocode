@@ -606,23 +606,58 @@ fn copy_match(buffer: &mut [u8], position: usize, source: usize, length: usize) 
     let distance = position - source;
     assert!(distance != 0, "a match copies from behind its position");
     if distance >= WIDE_COPY_BYTES {
-        copy_chunks::<WIDE_COPY_BYTES>(buffer, position, distance, 0, length);
+        copy_match_doubling::<WIDE_COPY_BYTES>(buffer, position, distance, length);
         return;
     }
     if distance >= WILD_COPY_BYTES {
-        copy_chunks::<WILD_COPY_BYTES>(buffer, position, distance, 0, length);
+        copy_match_doubling::<WILD_COPY_BYTES>(buffer, position, distance, length);
         return;
     }
     if distance >= NARROW_COPY_BYTES {
-        copy_chunks::<NARROW_COPY_BYTES>(buffer, position, distance, 0, length);
+        copy_match_doubling::<NARROW_COPY_BYTES>(buffer, position, distance, length);
         return;
     }
     let period = distance * NARROW_COPY_BYTES.div_ceil(distance);
-    let lead = length.min(period);
+    let period_span = period * WIDE_COPY_BYTES.div_ceil(period);
+    let lead = if length > WIDE_COPY_BYTES {
+        length.min(period_span)
+    } else {
+        length.min(period)
+    };
     for index in position..position + lead {
         buffer[index] = buffer[index - distance];
     }
-    copy_chunks::<NARROW_COPY_BYTES>(buffer, position, period, lead, length);
+    let mut copied = lead;
+    while copied < length {
+        let take = copied.min(length - copied);
+        let (source_side, destination_side) = buffer.split_at_mut(position + copied);
+        destination_side[..take].copy_from_slice(&source_side[position..position + take]);
+        copied += take;
+    }
+}
+
+#[inline(always)]
+fn copy_match_doubling<const CHUNK_BYTES: usize>(
+    buffer: &mut [u8],
+    position: usize,
+    distance: usize,
+    length: usize,
+) {
+    if length < 2 * CHUNK_BYTES {
+        copy_chunks::<CHUNK_BYTES>(buffer, position, distance, 0, length);
+        return;
+    }
+    let lead = length.min(distance);
+    let (source_side, destination_side) = buffer.split_at_mut(position);
+    destination_side[..lead]
+        .copy_from_slice(&source_side[position - distance..][..lead]);
+    let mut copied = lead;
+    while copied < length {
+        let take = copied.min(length - copied);
+        let (source_side, destination_side) = buffer.split_at_mut(position + copied);
+        destination_side[..take].copy_from_slice(&source_side[position..position + take]);
+        copied += take;
+    }
 }
 #[inline(always)]
 fn copy_match_from_dictionary(
