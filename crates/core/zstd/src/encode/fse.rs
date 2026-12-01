@@ -240,7 +240,7 @@ pub(crate) fn write_description(
 #[derive(Clone, Copy, Default)]
 struct Transform {
     delta_bits: u32,
-    delta_state: i32,
+    delta_state: u32,
 }
 
 pub(crate) struct CTable {
@@ -320,7 +320,7 @@ impl CTable {
                 }
                 -1 | 1 => {
                     transform.delta_bits = (table_log << 16) - table_size as u32;
-                    transform.delta_state = total - 1;
+                    transform.delta_state = total.wrapping_sub(1) as u32;
                     total += 1;
                 }
                 n => {
@@ -328,7 +328,7 @@ impl CTable {
                     let bits_out = table_log - highbit(n - 1);
                     let state_min = n << bits_out;
                     transform.delta_bits = (bits_out << 16) - state_min;
-                    transform.delta_state = total - n as i32;
+                    transform.delta_state = total.wrapping_sub(n as i32) as u32;
                     total += n as i32;
                 }
             }
@@ -344,7 +344,7 @@ impl CState {
         let transform = table.transforms[usize::from(symbol)];
         let bits_out = (transform.delta_bits + (1 << 15)) >> 16;
         let value = (bits_out << 16).wrapping_sub(transform.delta_bits);
-        let index = ((value >> bits_out) as i32 + transform.delta_state) as usize;
+        let index = (value >> bits_out).wrapping_add(transform.delta_state) as usize;
         Self(u32::from(table.states[index]))
     }
 
@@ -353,7 +353,7 @@ impl CState {
         let transform = table.transforms[usize::from(symbol)];
         let bits_out = (self.0 + transform.delta_bits) >> 16;
         let value = u64::from(self.0);
-        let index = ((self.0 >> bits_out) as i32 + transform.delta_state) as usize;
+        let index = (self.0 >> bits_out).wrapping_add(transform.delta_state) as usize;
         self.0 = u32::from(table.states[index]);
         (value, bits_out)
     }
