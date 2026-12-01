@@ -265,6 +265,8 @@ fn fast(
     end: usize,
     emitter: &mut Emitter,
 ) {
+    let data = &data[..end];
+    let end = data.len();
     let limit = end - HASH_READ_SIZE;
     assert!(long.len().is_power_of_two());
     assert_eq!(long.len(), 1 << hash_log);
@@ -350,6 +352,8 @@ fn double_fast(
     end: usize,
     emitter: &mut Emitter,
 ) {
+    let data = &data[..end];
+    let end = data.len();
     let limit = end - HASH_READ_SIZE;
     let (mut position, mut anchor) = (start, start);
     assert!(long.len().is_power_of_two());
