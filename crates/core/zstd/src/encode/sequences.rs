@@ -131,7 +131,7 @@ impl SequenceCoder {
         self.committed = self.pending;
     }
 
-    pub(crate) fn write(&mut self, out: &mut Vec<u8>, sequences: &[Sequence]) {
+    pub(crate) fn write(&mut self, out: &mut Vec<u8>, sequences: &[Sequence]) -> usize {
         self.pending = self.committed;
         let count = sequences.len();
         if count < LONG_COUNT_FROM {
@@ -145,8 +145,9 @@ impl SequenceCoder {
             out.extend_from_slice(&rest.to_le_bytes());
         }
         if count == 0 {
-            return;
+            return 0;
         }
+        let mut covered = 0_usize;
         let mut counts = [[0_u32; MATCH_LENGTH_BASELINES.len()]; 3];
         for codes in &mut self.codes {
             codes.clear();
@@ -164,6 +165,7 @@ impl SequenceCoder {
             counts[0][usize::from(literal)] += 1;
             counts[1][usize::from(offset)] += 1;
             counts[2][usize::from(matched)] += 1;
+            covered += sequence.match_length as usize;
             literal_codes.push(literal);
             offset_codes.push(offset);
             match_codes.push(matched);
@@ -177,6 +179,7 @@ impl SequenceCoder {
         }
         out[modes_at] = modes;
         self.encode(out, sequences);
+        covered
     }
 
     fn choose(
