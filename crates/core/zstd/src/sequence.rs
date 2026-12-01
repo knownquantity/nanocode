@@ -415,6 +415,12 @@ fn execute_sequences<const LIMITED: bool>(
     let mut offset_state = fse::init_dstate_seq(&mut reader, &tables.seq_of);
     let mut match_state = fse::init_dstate_seq(&mut reader, &tables.seq_ml);
     let padded_literals = literals.padded();
+    let literals_len = literals.len();
+    let sequence_count = section.number_of_sequences;
+    let mut buffer_len = buffer.len();
+    let ll_entries = &tables.seq_ll.entries;
+    let of_entries = &tables.seq_of.entries;
+    let ml_entries = &tables.seq_ml.entries;
     let mut repeat_values = repeat_offsets.values;
     let lit_index = literal_state.state;
     let off_index = offset_state.state;
@@ -425,10 +431,10 @@ fn execute_sequences<const LIMITED: bool>(
     {
         return Err(Error::Corruption("invalid FSE sequence state"));
     }
-    let mut lit_raw = tables.seq_ll.entries[lit_index];
-    let mut off_raw = tables.seq_of.entries[off_index];
-    let mut ml_raw = tables.seq_ml.entries[ml_index];
-    for index in 0..section.number_of_sequences {
+    let mut lit_raw = ll_entries[lit_index];
+    let mut off_raw = of_entries[off_index];
+    let mut ml_raw = ml_entries[ml_index];
+    for index in 0..sequence_count {
         let offset_code = fse::raw_entry_nb_additional_bits(off_raw);
         let match_extra_bits = fse::raw_entry_nb_additional_bits(ml_raw);
         let literal_extra_bits = fse::raw_entry_nb_additional_bits(lit_raw);
@@ -453,7 +459,7 @@ fn execute_sequences<const LIMITED: bool>(
         let literal_length = (fse::raw_entry_baseline(lit_raw) + literal_extra) as usize;
         let match_length = (fse::raw_entry_baseline(ml_raw) + match_extra) as usize;
         let offset_value = (1u32 << offset_code) + offset_extra;
-        if index + 1 < section.number_of_sequences {
+        if index + 1 < sequence_count {
             let ll_bits = fse::raw_entry_nb_bits(lit_raw);
             let ml_bits = fse::raw_entry_nb_bits(ml_raw);
             let of_bits = fse::raw_entry_nb_bits(off_raw);
@@ -478,15 +484,15 @@ fn execute_sequences<const LIMITED: bool>(
             {
                 return Err(Error::Corruption("invalid FSE sequence state"));
             }
-            lit_raw = tables.seq_ll.entries[next_lit_index];
-            off_raw = tables.seq_of.entries[next_off_index];
-            ml_raw = tables.seq_ml.entries[next_ml_index];
+            lit_raw = ll_entries[next_lit_index];
+            off_raw = of_entries[next_off_index];
+            ml_raw = ml_entries[next_ml_index];
         }
         let total = literal_length + match_length;
         let literal_end = (literal_cursor_value)
             .checked_add(literal_length)
             .ok_or(Error::OutputSizeOverflow)?;
-        if literal_end > literals.len() {
+        if literal_end > literals_len {
             return Err(Error::Corruption(
                 "sequence literal length exceeds literals buffer",
             ));
@@ -501,13 +507,14 @@ fn execute_sequences<const LIMITED: bool>(
             )?;
         }
         let needed = position_value + total + WILD_COPY_SLACK_BYTES;
-        if needed > buffer.len() {
+        if needed > buffer_len {
             if !LIMITED && needed > buffer_bytes_max {
                 return Err(corruption_error(
                     "compressed block output exceeds the frame block size limit",
                 ));
             }
             grow_output(buffer, block_start, needed, buffer_bytes_max);
+            buffer_len = buffer.len();
         }
         let [rep1, rep2, rep3] = repeat_values;
         let offset = if offset_value > 3 {
