@@ -40,25 +40,29 @@ impl Default for DTable {
         }
     }
 }
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
-pub(crate) struct SequenceDecodeEntry {
-    pub(crate) new_state: u16,
-    pub(crate) nb_bits: u8,
-    pub(crate) nb_additional_bits: u8,
-    pub(crate) baseline: u32,
+#[inline(always)]
+const fn pack_sequence_entry(
+    new_state: u16,
+    nb_bits: u8,
+    nb_additional_bits: u8,
+    baseline: u32,
+) -> u64 {
+    (new_state as u64)
+        | ((nb_bits as u64) << 16)
+        | ((nb_additional_bits as u64) << 24)
+        | ((baseline as u64) << 32)
 }
 #[derive(Clone)]
 #[repr(align(64))]
 pub(crate) struct SequenceDTable {
     pub(crate) table_log: u16,
-    pub(crate) entries: [SequenceDecodeEntry; TABLESIZE_MAX],
+    pub(crate) entries: [u64; TABLESIZE_MAX],
 }
 impl Default for SequenceDTable {
     fn default() -> Self {
         Self {
             table_log: 0,
-            entries: [SequenceDecodeEntry::default(); TABLESIZE_MAX],
+            entries: [0; TABLESIZE_MAX],
         }
     }
 }
@@ -69,10 +73,7 @@ impl SequenceDTable {
             .entries
             .get(state)
             .ok_or(Error::Corruption("invalid FSE sequence state"))?;
-        Ok(u64::from(entry.new_state)
-            | (u64::from(entry.nb_bits) << 16)
-            | (u64::from(entry.nb_additional_bits) << 24)
-            | (u64::from(entry.baseline) << 32))
+        Ok(*entry)
     }
 }
 #[inline(always)]
@@ -300,29 +301,24 @@ pub(crate) const fn build_rle_sequence_dtable(
 ) {
     let sym = symbol as usize;
     out.table_log = 0;
-    out.entries[0] = SequenceDecodeEntry {
-        new_state: 0,
-        nb_bits: 0,
-        nb_additional_bits: if sym < extra_bits.len() {
+    out.entries[0] = pack_sequence_entry(
+        0,
+        0,
+        if sym < extra_bits.len() {
             extra_bits[sym]
         } else {
             0
         },
-        baseline: if sym < baselines.len() {
+        if sym < baselines.len() {
             baselines[sym]
         } else {
             0
         },
-    };
+    );
 }
 pub(crate) const fn build_rle_offset_sequence_dtable(out: &mut SequenceDTable, symbol: u8) {
     out.table_log = 0;
-    out.entries[0] = SequenceDecodeEntry {
-        new_state: 0,
-        nb_bits: 0,
-        nb_additional_bits: symbol,
-        baseline: 0,
-    };
+    out.entries[0] = pack_sequence_entry(0, 0, symbol, 0);
 }
 pub(crate) fn build_sequence_dtable_from(
     dt: &DTable,
@@ -340,20 +336,20 @@ pub(crate) fn build_sequence_dtable_from(
         let e = &dt.entries[i];
         let sym = e.symbol as usize;
         {
-            out.entries[i] = SequenceDecodeEntry {
-                new_state: e.new_state,
-                nb_bits: e.nb_bits,
-                nb_additional_bits: if sym < extra_bits.len() {
+            out.entries[i] = pack_sequence_entry(
+                e.new_state,
+                e.nb_bits,
+                if sym < extra_bits.len() {
                     extra_bits[sym]
                 } else {
                     0
                 },
-                baseline: if sym < baselines.len() {
+                if sym < baselines.len() {
                     baselines[sym]
                 } else {
                     0
                 },
-            };
+            );
         }
     }
 }
@@ -367,12 +363,7 @@ pub(crate) fn build_offset_sequence_dtable_from(dt: &DTable, out: &mut SequenceD
     for i in 0..table_size {
         let e = &dt.entries[i];
         {
-            out.entries[i] = SequenceDecodeEntry {
-                new_state: e.new_state,
-                nb_bits: e.nb_bits,
-                nb_additional_bits: e.symbol,
-                baseline: 0,
-            };
+            out.entries[i] = pack_sequence_entry(e.new_state, e.nb_bits, e.symbol, 0);
         }
     }
 }
@@ -431,20 +422,20 @@ pub(crate) fn build_sequence_dtable_direct(
         let nb_bits = (table_log - highbit32(next_state)) as u8;
         let new_state = ((next_state << nb_bits) - table_size as u32) as u16;
         {
-            out.entries[index] = SequenceDecodeEntry {
+            out.entries[index] = pack_sequence_entry(
                 new_state,
                 nb_bits,
-                nb_additional_bits: if sym < extra_bits.len() {
+                if sym < extra_bits.len() {
                     extra_bits[sym]
                 } else {
                     0
                 },
-                baseline: if sym < baselines.len() {
+                if sym < baselines.len() {
                     baselines[sym]
                 } else {
                     0
                 },
-            };
+            );
         }
     }
     Ok(())
@@ -502,12 +493,7 @@ pub(crate) fn build_offset_sequence_dtable_direct(
         let nb_bits = (table_log - highbit32(next_state)) as u8;
         let new_state = ((next_state << nb_bits) - table_size as u32) as u16;
         {
-            out.entries[index] = SequenceDecodeEntry {
-                new_state,
-                nb_bits,
-                nb_additional_bits: sym,
-                baseline: 0,
-            };
+            out.entries[index] = pack_sequence_entry(new_state, nb_bits, sym, 0);
         }
     }
     Ok(())
