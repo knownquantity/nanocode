@@ -630,13 +630,12 @@ fn copy_match(buffer: &mut [u8], position: usize, source: usize, length: usize) 
         copy_match_doubling::<NARROW_COPY_BYTES>(buffer, position, distance, length);
         return;
     }
+    if length >= 2 * NARROW_COPY_BYTES {
+        copy_match_doubling::<NARROW_COPY_BYTES>(buffer, position, distance, length);
+        return;
+    }
     let period = distance * NARROW_COPY_BYTES.div_ceil(distance);
-    let period_span = period * WIDE_COPY_BYTES.div_ceil(period);
-    let lead = if length > WIDE_COPY_BYTES {
-        length.min(period_span)
-    } else {
-        length.min(period)
-    };
+    let lead = length.min(period);
     for index in position..position + lead {
         buffer[index] = buffer[index - distance];
     }
