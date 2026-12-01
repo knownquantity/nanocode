@@ -91,6 +91,36 @@ fn common(data: &[u8], earlier: usize, current: usize, end: usize) -> usize {
     length
 }
 
+#[inline(always)]
+fn common8(data: &[u8], earlier: usize, current: usize, end: usize) -> usize {
+    let mut length = 0;
+    if current + 8 <= end {
+        let difference = read64(data, earlier) ^ read64(data, current);
+        if difference != 0 {
+            return (difference.trailing_zeros() / 8) as usize;
+        }
+        length = 8;
+    }
+    while current + length + 16 <= end {
+        let difference = read128(data, earlier + length) ^ read128(data, current + length);
+        if difference != 0 {
+            return length + (difference.trailing_zeros() / 8) as usize;
+        }
+        length += 16;
+    }
+    while current + length + 8 <= end {
+        let difference = read64(data, earlier + length) ^ read64(data, current + length);
+        if difference != 0 {
+            return length + (difference.trailing_zeros() / 8) as usize;
+        }
+        length += 8;
+    }
+    while current + length < end && data[earlier + length] == data[current + length] {
+        length += 1;
+    }
+    length
+}
+
 #[inline]
 const fn reaches(distance_max: usize, candidate: usize, position: usize) -> bool {
     position.wrapping_sub(candidate).wrapping_sub(1) < distance_max
@@ -354,13 +384,13 @@ fn fast(
         ) {
             let at = position + 1;
             let earlier = at - first as usize;
-            let length = 4 + common(data, earlier + 4, at + 4, end);
+            let length = 4 + common8(data, earlier + 4, at + 4, end);
             emitter.emit(data, anchor, at, first as usize, length);
             position = at + length;
         } else if tag == word as u32
             && reaches(distance_max, candidate, position)
         {
-            let mut length = 4 + common(data, candidate + 4, position + 4, end);
+            let mut length = 4 + common8(data, candidate + 4, position + 4, end);
             let (mut earlier, mut at) = (candidate, position);
             while at > anchor && earlier > 0 && data[at - 1] == data[earlier - 1] {
                 at -= 1;
@@ -393,7 +423,7 @@ fn fast(
                     break;
                 }
                 let offset = emitter.repeats[1] as usize;
-                let length = 4 + common(data, position - offset + 4, position + 4, end);
+                let length = 4 + common8(data, position - offset + 4, position + 4, end);
                 long[hash_window(word, bytes, hash_log) & mask] = entry(position, word);
                 emitter.emit(data, anchor, position, offset, length);
                 position += length;
