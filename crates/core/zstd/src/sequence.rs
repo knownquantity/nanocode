@@ -613,6 +613,11 @@ fn copy_chunks<const CHUNK_BYTES: usize>(
 fn copy_match(buffer: &mut [u8], position: usize, source: usize, length: usize) {
     let distance = position - source;
     assert!(distance != 0, "a match copies from behind its position");
+    if length <= WIDE_COPY_BYTES && distance >= WIDE_COPY_BYTES {
+        let chunk = read_chunk::<WIDE_COPY_BYTES>(buffer, source);
+        write_chunk::<WIDE_COPY_BYTES>(buffer, position, chunk);
+        return;
+    }
     if distance >= WIDE_COPY_BYTES {
         copy_match_doubling::<WIDE_COPY_BYTES>(buffer, position, distance, length);
         return;
