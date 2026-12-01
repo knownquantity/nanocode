@@ -26,9 +26,12 @@ impl<'a> BitWriter<'a> {
         self.count += bits;
     }
 
+    #[inline]
     fn push(&mut self, word: [u8; 8], bytes: usize) {
         debug_assert!(bytes <= word.len());
-        self.out.extend_from_slice(&word[..bytes]);
+        let start = self.out.len();
+        self.out.extend_from_slice(&word);
+        self.out.truncate(start + bytes);
     }
 
     #[inline]
