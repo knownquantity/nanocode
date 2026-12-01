@@ -418,6 +418,7 @@ fn execute_sequences<const LIMITED: bool>(
     let literals_len = literals.len();
     let sequence_count = section.number_of_sequences;
     let mut buffer_len = buffer.len();
+    let mut buffer_limit = buffer_len - WILD_COPY_SLACK_BYTES;
     let ll_entries = &tables.seq_ll.entries;
     let of_entries = &tables.seq_of.entries;
     let ml_entries = &tables.seq_ml.entries;
@@ -517,14 +518,13 @@ fn execute_sequences<const LIMITED: bool>(
             }
         };
         let produced_in_frame = position_value - frame_start;
-        let fast_needed = position_value + total + WILD_COPY_SLACK_BYTES;
         if !LIMITED
             && literal_length == 0
             && match_length <= WIDE_COPY_BYTES
             && offset >= WIDE_COPY_BYTES
             && offset <= produced_in_frame
             && offset <= window_size
-            && fast_needed <= buffer_len
+            && position_value + total <= buffer_limit
         {
             let chunk = read_chunk::<WIDE_COPY_BYTES>(buffer, position_value - offset);
             write_chunk::<WIDE_COPY_BYTES>(buffer, position_value, chunk);
@@ -556,6 +556,7 @@ fn execute_sequences<const LIMITED: bool>(
                 }
                 grow_output(buffer, block_start, needed, buffer_bytes_max);
                 buffer_len = buffer.len();
+                buffer_limit = buffer_len - WILD_COPY_SLACK_BYTES;
             }
             copy_literals(
                 buffer,
