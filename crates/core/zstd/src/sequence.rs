@@ -337,23 +337,43 @@ fn decode_and_execute_sequences_unified(
     );
     let mut position = start;
     let mut literal_cursor = 0usize;
-    let result = execute_sequences(
-        section,
-        tables,
-        buffer,
-        start,
-        start + room + WILD_COPY_SLACK_BYTES,
-        &mut position,
-        &mut literal_cursor,
-        frame_start,
-        window_size,
-        dictionary,
-        literals,
-        repeat_offsets,
-        limit,
-        &mut remaining_block_bytes,
-        &mut remaining_output_bytes,
-    );
+    let result = if limit.is_limited() {
+        execute_sequences::<true>(
+            section,
+            tables,
+            buffer,
+            start,
+            start + room + WILD_COPY_SLACK_BYTES,
+            &mut position,
+            &mut literal_cursor,
+            frame_start,
+            window_size,
+            dictionary,
+            literals,
+            repeat_offsets,
+            limit,
+            &mut remaining_block_bytes,
+            &mut remaining_output_bytes,
+        )
+    } else {
+        execute_sequences::<false>(
+            section,
+            tables,
+            buffer,
+            start,
+            start + room + WILD_COPY_SLACK_BYTES,
+            &mut position,
+            &mut literal_cursor,
+            frame_start,
+            window_size,
+            dictionary,
+            literals,
+            repeat_offsets,
+            limit,
+            &mut remaining_block_bytes,
+            &mut remaining_output_bytes,
+        )
+    };
     assert!(
         position <= start + room,
         "sequences wrote {} bytes into a block of {room}",
@@ -371,7 +391,7 @@ fn decode_and_execute_sequences_unified(
     )
 }
 #[inline(always)]
-fn execute_sequences(
+fn execute_sequences<const LIMITED: bool>(
     section: &ParsedSequenceSection<'_>,
     tables: &SequenceTablesState,
     buffer: &mut Vec<u8>,
@@ -396,11 +416,15 @@ fn execute_sequences(
     let mut match_state = fse::init_dstate_seq(&mut reader, &tables.seq_ml);
     let padded_literals = literals.padded();
     let mut repeat_values = repeat_offsets.values;
+    let mut remaining_block = *remaining_block_bytes;
     for index in 0..section.number_of_sequences {
         let lit_index = literal_state.state;
         let off_index = offset_state.state;
         let ml_index = match_state.state;
-        if lit_index | off_index | ml_index >= 1usize << fse::TABLELOG_MAX {
+        if lit_index >= 1usize << fse::TABLELOG_MAX
+            || off_index >= 1usize << fse::TABLELOG_MAX
+            || ml_index >= 1usize << fse::TABLELOG_MAX
+        {
             return Err(Error::Corruption("invalid FSE sequence state"));
         }
         let lit_raw = tables.seq_ll.entries[lit_index];
@@ -439,13 +463,22 @@ fn execute_sequences(
                 "sequence literal length exceeds literals buffer",
             ));
         }
-        ensure_decode_output_room(
-            position_value,
-            total,
-            remaining_block_bytes,
-            remaining_output_bytes,
-            limit,
-        )?;
+        if LIMITED {
+            ensure_decode_output_room(
+                position_value,
+                total,
+                remaining_block_bytes,
+                remaining_output_bytes,
+                limit,
+            )?;
+        } else {
+            if total > remaining_block {
+                return Err(corruption_error(
+                    "compressed block output exceeds the frame block size limit",
+                ));
+            }
+            remaining_block -= total;
+        }
         let needed = position_value + total + WILD_COPY_SLACK_BYTES;
         if needed > buffer.len() {
             grow_output(buffer, block_start, needed, buffer_bytes_max);
@@ -537,6 +570,9 @@ fn execute_sequences(
     }
     *position = position_value;
     *literal_cursor = literal_cursor_value;
+    if !LIMITED {
+        *remaining_block_bytes = remaining_block;
+    }
     if !reader.end_of_stream() {
         return Err(Error::Corruption(
             "sequence bitstream was not fully consumed",
@@ -713,6 +749,10 @@ impl OutputLimit {
             produced_before,
             max_output_size,
         }
+    }
+    #[inline(always)]
+    const fn is_limited(&self) -> bool {
+        self.max_output_size.is_some()
     }
     #[inline(always)]
     const fn produced(&self, out_len: usize) -> u64 {
