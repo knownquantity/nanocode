@@ -82,7 +82,17 @@ impl StreamingDecoder {
         if self.output_pos == 0 && !self.in_frame() {
             return mem::take(&mut self.output);
         }
-        let out = self.output[self.output_pos..].to_vec();
+        let mut out = Vec::new();
+        if self.output_pos == 0
+            && !self.output.is_empty()
+            && let DecoderState::Frame { frame, .. } = &self.state
+            && let Some(content_size) = frame.header.content_size
+            && let Ok(content_size) = usize::try_from(content_size)
+            && let Some(capacity) = content_size.checked_next_power_of_two()
+        {
+            let _ = out.try_reserve(capacity);
+        }
+        out.extend_from_slice(&self.output[self.output_pos..]);
         self.output_pos = self.output.len();
         if !self.in_frame() {
             self.output.clear();
