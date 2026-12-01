@@ -534,6 +534,7 @@ fn execute_sequences(
     Ok(())
 }
 const WILD_COPY_BYTES: usize = 16;
+const WIDE_COPY_BYTES: usize = 32;
 const NARROW_COPY_BYTES: usize = 8;
 const WILD_COPY_SLACK_BYTES: usize = 2 * WILD_COPY_BYTES;
 const OUTPUT_GROWTH_BYTES_MIN: usize = 4096;
@@ -570,13 +571,13 @@ fn copy_literals(
 }
 #[inline(always)]
 fn read_chunk<const BYTES: usize>(src: &[u8], at: usize) -> [u8; BYTES] {
-    *src[at..at + BYTES]
+    *src[at..]
         .first_chunk::<BYTES>()
         .expect("a copy reads one chunk")
 }
 #[inline(always)]
 fn write_chunk<const BYTES: usize>(dst: &mut [u8], at: usize, chunk: [u8; BYTES]) {
-    *dst[at..at + BYTES]
+    *dst[at..]
         .first_chunk_mut::<BYTES>()
         .expect("a copy writes one chunk") = chunk;
 }
@@ -604,6 +605,10 @@ fn copy_chunks<const CHUNK_BYTES: usize>(
 fn copy_match(buffer: &mut [u8], position: usize, source: usize, length: usize) {
     let distance = position - source;
     assert!(distance != 0, "a match copies from behind its position");
+    if distance >= WIDE_COPY_BYTES {
+        copy_chunks::<WIDE_COPY_BYTES>(buffer, position, distance, 0, length);
+        return;
+    }
     if distance >= WILD_COPY_BYTES {
         copy_chunks::<WILD_COPY_BYTES>(buffer, position, distance, 0, length);
         return;
