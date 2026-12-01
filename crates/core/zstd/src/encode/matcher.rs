@@ -272,8 +272,8 @@ fn fast(
             let length = 4 + common(data, earlier + 4, at + 4, end);
             emitter.emit(data, anchor, at, first as usize, length);
             position = at + length;
-        } else if reaches(distance_max, candidate, position)
-            && tag == word as u32
+        } else if tag == word as u32
+            && reaches(distance_max, candidate, position)
         {
             let mut length = 4 + common(data, candidate + 4, position + 4, end);
             let (mut earlier, mut at) = (candidate, position);
