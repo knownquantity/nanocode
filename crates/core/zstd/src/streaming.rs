@@ -52,6 +52,7 @@ impl StreamingDecoder {
         if self.finished_input {
             return Err(Error::InvalidParameter("cannot push after finish"));
         }
+        self.compact_output(2);
         self.input.extend_from_slice(src);
         self.process()
     }
@@ -83,7 +84,10 @@ impl StreamingDecoder {
         }
         let out = self.output[self.output_pos..].to_vec();
         self.output_pos = self.output.len();
-        self.compact_output(2);
+        if !self.in_frame() {
+            self.output.clear();
+            self.output_pos = 0;
+        }
         out
     }
     pub const fn pending_output_len(&self) -> usize {
