@@ -623,12 +623,12 @@ fn copy_literals(
     if length == 0 {
         return;
     }
-    let chunk = read_chunk::<WILD_COPY_BYTES>(padded_literals, cursor);
-    write_chunk::<WILD_COPY_BYTES>(buffer, position, chunk);
-    if length <= WILD_COPY_BYTES {
-        return;
+    let mut copied = 0;
+    while length - copied > WIDE_COPY_BYTES {
+        let chunk = read_chunk::<WIDE_COPY_BYTES>(padded_literals, cursor + copied);
+        write_chunk::<WIDE_COPY_BYTES>(buffer, position + copied, chunk);
+        copied += WIDE_COPY_BYTES;
     }
-    let mut copied = WILD_COPY_BYTES;
     loop {
         let chunk = read_chunk::<WILD_COPY_BYTES>(padded_literals, cursor + copied);
         write_chunk::<WILD_COPY_BYTES>(buffer, position + copied, chunk);
