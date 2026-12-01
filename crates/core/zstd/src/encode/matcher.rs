@@ -166,7 +166,7 @@ pub(crate) struct Matcher {
 
 enum Tables {
     Fast(Vec<u64>),
-    DoubleFast { long: Vec<u32>, short: Vec<u32> },
+    DoubleFast { long: Vec<u32>, short: Vec<u32>, tags: Vec<u8> },
 }
 
 impl Matcher {
@@ -182,6 +182,7 @@ impl Matcher {
             Strategy::DoubleFast => Tables::DoubleFast {
                 long: vec![0; 1 << hash_log],
                 short: vec![0; 1 << chain_log],
+                tags: vec![0; 1 << hash_log],
             },
         };
         Self {
@@ -205,10 +206,12 @@ impl Matcher {
                     table[hash(word, self.match_bytes, self.hash_log)] = entry(position, word);
                 }
             }
-            Tables::DoubleFast { long, short } => {
+            Tables::DoubleFast { long, short, tags } => {
                 for position in 0..last {
                     let word = read64(data, position);
-                    long[hash(word, LONG_MATCH, self.hash_log)] = position as u32;
+                    let slot = hash(word, LONG_MATCH, self.hash_log);
+                    long[slot] = position as u32;
+                    tags[slot] = (word >> 56) as u8;
                     short[hash(word, self.match_bytes, self.chain_log)] = position as u32;
                 }
             }
@@ -235,9 +238,10 @@ impl Matcher {
                 end,
                 emitter,
             ),
-            Tables::DoubleFast { long, short } => double_fast(
+            Tables::DoubleFast { long, short, tags } => double_fast(
                 long,
                 short,
+                tags,
                 self.hash_log,
                 self.chain_log,
                 self.match_bytes,
@@ -335,6 +339,7 @@ fn fast(
 fn double_fast(
     long: &mut [u32],
     short: &mut [u32],
+    tags: &mut [u8],
     long_log: u32,
     short_log: u32,
     bytes: u32,
@@ -356,8 +361,10 @@ fn double_fast(
         let long_slot = hash(word, LONG_MATCH, long_log);
         let short_slot = hash(word, bytes, short_log);
         let long_candidate = long[long_slot] as usize;
+        let long_tag = tags[long_slot];
         let short_candidate = short[short_slot] as usize;
         long[long_slot] = position as u32;
+        tags[long_slot] = (word >> 56) as u8;
         short[short_slot] = position as u32;
         let first = emitter.repeats[0];
         let (at, earlier, length) = if repeat_word(
@@ -371,6 +378,7 @@ fn double_fast(
             let earlier = at - first as usize;
             (at, earlier, 4 + common(data, earlier + 4, at + 4, end))
         } else if reaches(distance_max, long_candidate, position)
+            && long_tag == (word >> 56) as u8
             && read64(data, long_candidate) == word
         {
             (
@@ -385,8 +393,11 @@ fn double_fast(
             let next_word = read64(data, next);
             let next_slot = hash(next_word, LONG_MATCH, long_log);
             let next_candidate = long[next_slot] as usize;
+            let next_tag = tags[next_slot];
             long[next_slot] = next as u32;
+            tags[next_slot] = (next_word >> 56) as u8;
             if reaches(distance_max, next_candidate, next)
+                && next_tag == (next_word >> 56) as u8
                 && read64(data, next_candidate) == next_word
             {
                 (
@@ -417,10 +428,15 @@ fn double_fast(
         if position <= limit {
             let inserted = searched + 2;
             let inserted_word = read64(data, inserted);
-            long[hash(inserted_word, LONG_MATCH, long_log)] = inserted as u32;
+            let inserted_slot = hash(inserted_word, LONG_MATCH, long_log);
+            long[inserted_slot] = inserted as u32;
+            tags[inserted_slot] = (inserted_word >> 56) as u8;
             short[hash(inserted_word, bytes, short_log)] = inserted as u32;
             let behind = position - 2;
-            long[hash(read64(data, behind), LONG_MATCH, long_log)] = behind as u32;
+            let behind_word = read64(data, behind);
+            let behind_slot = hash(behind_word, LONG_MATCH, long_log);
+            long[behind_slot] = behind as u32;
+            tags[behind_slot] = (behind_word >> 56) as u8;
             let previous = position - 1;
             short[hash(read64(data, previous), bytes, short_log)] = previous as u32;
             while position <= limit {
@@ -436,7 +452,9 @@ fn double_fast(
                 }
                 let offset = emitter.repeats[1] as usize;
                 let length = 4 + common(data, position - offset + 4, position + 4, end);
-                long[hash(word, LONG_MATCH, long_log)] = position as u32;
+                let slot = hash(word, LONG_MATCH, long_log);
+                long[slot] = position as u32;
+                tags[slot] = (word >> 56) as u8;
                 short[hash(word, bytes, short_log)] = position as u32;
                 emitter.emit(data, anchor, position, offset, length);
                 position += length;
