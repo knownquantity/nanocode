@@ -560,16 +560,25 @@ fn copy_literals(
     }
     let mut copied = 0;
     loop {
-        let chunk: [u8; WILD_COPY_BYTES] = padded_literals
-            [cursor + copied..cursor + copied + WILD_COPY_BYTES]
-            .try_into()
-            .expect("a wild copy reads one chunk");
-        buffer[position + copied..position + copied + WILD_COPY_BYTES].copy_from_slice(&chunk);
+        let chunk = read_chunk::<WILD_COPY_BYTES>(padded_literals, cursor + copied);
+        write_chunk::<WILD_COPY_BYTES>(buffer, position + copied, chunk);
         copied += WILD_COPY_BYTES;
         if copied >= length {
             return;
         }
     }
+}
+#[inline(always)]
+fn read_chunk<const BYTES: usize>(src: &[u8], at: usize) -> [u8; BYTES] {
+    *src[at..at + BYTES]
+        .first_chunk::<BYTES>()
+        .expect("a copy reads one chunk")
+}
+#[inline(always)]
+fn write_chunk<const BYTES: usize>(dst: &mut [u8], at: usize, chunk: [u8; BYTES]) {
+    *dst[at..at + BYTES]
+        .first_chunk_mut::<BYTES>()
+        .expect("a copy writes one chunk") = chunk;
 }
 #[inline(always)]
 fn copy_chunks<const CHUNK_BYTES: usize>(
@@ -586,10 +595,8 @@ fn copy_chunks<const CHUNK_BYTES: usize>(
     let mut copied = start;
     while copied < length {
         let source = position + copied - distance;
-        let chunk: [u8; CHUNK_BYTES] = buffer[source..source + CHUNK_BYTES]
-            .try_into()
-            .expect("a chunk copy reads one chunk");
-        buffer[position + copied..position + copied + CHUNK_BYTES].copy_from_slice(&chunk);
+        let chunk = read_chunk::<CHUNK_BYTES>(buffer, source);
+        write_chunk::<CHUNK_BYTES>(buffer, position + copied, chunk);
         copied += CHUNK_BYTES;
     }
 }
