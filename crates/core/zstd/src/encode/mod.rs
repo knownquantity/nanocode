@@ -205,23 +205,17 @@ impl Encoder {
         self.emitter.literals.clear();
         self.emitter.sequences.clear();
         self.matcher.block(data, start, end, &mut self.emitter);
-        let covered: usize = self.emitter.literals.len()
-            + self
-                .emitter
-                .sequences
-                .iter()
-                .map(|sequence| sequence.match_length as usize)
-                .sum::<usize>();
+        assert!(self.emitter.sequences.len() <= BLOCK_SIZE_MAX / MATCH_MIN);
+        let header = out.len();
+        out.extend_from_slice(&[0; BLOCK_HEADER_SIZE]);
+        literals::write(out, &self.emitter.literals, &mut self.huffman);
+        let covered =
+            self.emitter.literals.len() + self.sequences.write(out, &self.emitter.sequences);
         assert_eq!(
             covered,
             raw.len(),
             "a block's literals and matches cover it exactly"
         );
-        assert!(self.emitter.sequences.len() <= BLOCK_SIZE_MAX / MATCH_MIN);
-        let header = out.len();
-        out.extend_from_slice(&[0; BLOCK_HEADER_SIZE]);
-        literals::write(out, &self.emitter.literals, &mut self.huffman);
-        self.sequences.write(out, &self.emitter.sequences);
         let compressed = out.len() - header - BLOCK_HEADER_SIZE;
         if compressed < raw.len() {
             let value = block_header(last, BlockType::Compressed, compressed);
