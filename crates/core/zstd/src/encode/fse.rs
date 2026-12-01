@@ -6,6 +6,8 @@ const ROUNDING_THRESHOLDS: [u64; 8] = [
     0, 473_195, 504_333, 520_860, 550_000, 700_000, 750_000, 830_000,
 ];
 const SYMBOLS_MAX: usize = 256;
+const STATES_LOG_MAX: u32 = 9;
+const STATES_MASK: usize = (1 << STATES_LOG_MAX) - 1;
 
 pub(crate) const fn highbit(value: u32) -> u32 {
     31 - value.leading_zeros()
@@ -245,7 +247,7 @@ struct Transform {
 
 pub(crate) struct CTable {
     table_log: u32,
-    states: Vec<u16>,
+    states: [u16; 1 << STATES_LOG_MAX],
     transforms: [Transform; SYMBOLS_MAX],
 }
 
@@ -253,7 +255,7 @@ impl Default for CTable {
     fn default() -> Self {
         Self {
             table_log: 0,
-            states: Vec::with_capacity(1 << TABLE_LOG_MAX),
+            states: [0; 1 << STATES_LOG_MAX],
             transforms: [Transform::default(); SYMBOLS_MAX],
         }
     }
@@ -262,8 +264,7 @@ impl Default for CTable {
 impl CTable {
     pub(crate) fn rle(&mut self, symbol: u8) {
         self.table_log = 0;
-        self.states.clear();
-        self.states.push(0);
+        self.states[0] = 0;
         self.transforms[usize::from(symbol)] = Transform::default();
     }
 
@@ -274,7 +275,7 @@ impl CTable {
         table_log: u32,
         spread: &mut Vec<u8>,
     ) {
-        assert!(table_log <= TABLE_LOG_MAX);
+        assert!(table_log <= STATES_LOG_MAX);
         let table_size = 1_usize << table_log;
         let mask = table_size - 1;
         let step = (table_size >> 1) + (table_size >> 3) + 3;
@@ -304,8 +305,6 @@ impl CTable {
         }
         assert_eq!(position, 0, "the spread visits every cell once");
         self.table_log = table_log;
-        self.states.clear();
-        self.states.resize(table_size, 0);
         for (cell, &symbol) in spread.iter().enumerate() {
             let next = &mut cumulative[usize::from(symbol)];
             self.states[*next as usize] = (table_size + cell) as u16;
@@ -344,7 +343,7 @@ impl CState {
         let transform = table.transforms[usize::from(symbol)];
         let bits_out = (transform.delta_bits + (1 << 15)) >> 16;
         let value = (bits_out << 16).wrapping_sub(transform.delta_bits);
-        let index = (value >> bits_out).wrapping_add(transform.delta_state) as usize;
+        let index = (value >> bits_out).wrapping_add(transform.delta_state) as usize & STATES_MASK;
         Self(u32::from(table.states[index]))
     }
 
@@ -353,7 +352,7 @@ impl CState {
         let transform = table.transforms[usize::from(symbol)];
         let bits_out = (self.0 + transform.delta_bits) >> 16;
         let value = u64::from(self.0);
-        let index = (self.0 >> bits_out).wrapping_add(transform.delta_state) as usize;
+        let index = (self.0 >> bits_out).wrapping_add(transform.delta_state) as usize & STATES_MASK;
         self.0 = u32::from(table.states[index]);
         (value, bits_out)
     }
