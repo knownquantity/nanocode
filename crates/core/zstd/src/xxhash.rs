@@ -43,10 +43,28 @@ impl Xxh64State {
             self.buffered_len = 0;
             input = &input[fill..];
         }
-        while input.len() >= 32 {
-            self.consume_chunk(&input[..32]);
-            input = &input[32..];
+        let (mut v1, mut v2, mut v3, mut v4) = (self.v1, self.v2, self.v3, self.v4);
+        let (chunks, remainder) = input.as_chunks::<128>();
+        for chunk in chunks {
+            for offset in [0, 32, 64, 96] {
+                v1 = round(v1, read_u64_le(&chunk[offset..offset + 8]));
+                v2 = round(v2, read_u64_le(&chunk[offset + 8..offset + 16]));
+                v3 = round(v3, read_u64_le(&chunk[offset + 16..offset + 24]));
+                v4 = round(v4, read_u64_le(&chunk[offset + 24..offset + 32]));
+            }
         }
+        let (chunks, remainder) = remainder.as_chunks::<32>();
+        for chunk in chunks {
+            v1 = round(v1, read_u64_le(&chunk[..8]));
+            v2 = round(v2, read_u64_le(&chunk[8..16]));
+            v3 = round(v3, read_u64_le(&chunk[16..24]));
+            v4 = round(v4, read_u64_le(&chunk[24..32]));
+        }
+        self.v1 = v1;
+        self.v2 = v2;
+        self.v3 = v3;
+        self.v4 = v4;
+        input = remainder;
         self.buffered[..input.len()].copy_from_slice(input);
         self.buffered_len = input.len();
     }
