@@ -100,7 +100,10 @@ pub fn compress_with_dictionary(content: &[u8], dictionary: &[u8], level: i32) -
     let chosen = choose(level, content.len(), dictionary.len())?;
     let window = 1_usize << chosen.window_log;
     let single_segment = content.len() <= window;
-    let mut out = Vec::with_capacity(content.len() / 2 + BLOCK_HEADER_SIZE + FRAME_HEADER_MAX);
+    let blocks = content.len().div_ceil(BLOCK_SIZE_MAX).max(1);
+    let mut out = Vec::with_capacity(
+        FRAME_HEADER_MAX + content.len() + blocks * BLOCK_HEADER_SIZE,
+    );
     write_frame_header(
         &mut out,
         content.len() as u64,
@@ -127,14 +130,12 @@ pub fn compress_with_dictionary(content: &[u8], dictionary: &[u8], level: i32) -
         emitter: Emitter::new(BLOCK_SIZE_MAX),
         sequences: SequenceCoder::default(),
         huffman: Huffman::default(),
-        block: Vec::with_capacity(BLOCK_SIZE_MAX),
     };
     encoder.emitter.reset();
     encoder.sequences.reset();
     encoder.matcher.prime(data, dictionary.len());
     let frame_start = out.len();
     encoder.blocks(&mut out, data, dictionary.len());
-    let blocks = content.len().div_ceil(BLOCK_SIZE_MAX).max(1);
     assert!(
         out.len() - frame_start <= content.len() + blocks * BLOCK_HEADER_SIZE,
         "a frame is never larger than its raw blocks"
@@ -178,7 +179,6 @@ struct Encoder {
     emitter: Emitter,
     sequences: SequenceCoder,
     huffman: Huffman,
-    block: Vec<u8>,
 }
 
 impl Encoder {
@@ -218,15 +218,18 @@ impl Encoder {
             "a block's literals and matches cover it exactly"
         );
         assert!(self.emitter.sequences.len() <= BLOCK_SIZE_MAX / MATCH_MIN);
-        self.block.clear();
-        literals::write(&mut self.block, &self.emitter.literals, &mut self.huffman);
-        self.sequences
-            .write(&mut self.block, &self.emitter.sequences);
-        if self.block.len() < raw.len() {
-            write_block_header(out, last, BlockType::Compressed, self.block.len());
-            out.extend_from_slice(&self.block);
+        let header = out.len();
+        out.extend_from_slice(&[0; BLOCK_HEADER_SIZE]);
+        literals::write(out, &self.emitter.literals, &mut self.huffman);
+        self.sequences.write(out, &self.emitter.sequences);
+        let compressed = out.len() - header - BLOCK_HEADER_SIZE;
+        if compressed < raw.len() {
+            let value = block_header(last, BlockType::Compressed, compressed);
+            out[header..header + BLOCK_HEADER_SIZE]
+                .copy_from_slice(&value.to_le_bytes()[..BLOCK_HEADER_SIZE]);
             self.sequences.commit();
         } else {
+            out.truncate(header);
             write_block_header(out, last, BlockType::Raw, raw.len());
             out.extend_from_slice(raw);
             self.emitter.repeats = repeats;
@@ -235,6 +238,11 @@ impl Encoder {
 }
 
 fn write_block_header(out: &mut Vec<u8>, last: bool, kind: BlockType, size: usize) {
+    let header = block_header(last, kind, size);
+    out.extend_from_slice(&header.to_le_bytes()[..BLOCK_HEADER_SIZE]);
+}
+
+fn block_header(last: bool, kind: BlockType, size: usize) -> u32 {
     assert!(
         size <= BLOCK_SIZE_MAX,
         "a block holds at most {BLOCK_SIZE_MAX} bytes"
@@ -244,6 +252,5 @@ fn write_block_header(out: &mut Vec<u8>, last: bool, kind: BlockType, size: usiz
         BlockType::Rle => 1,
         BlockType::Compressed => 2,
     };
-    let header = u32::from(last) | (kind << 1) | ((size as u32) << 3);
-    out.extend_from_slice(&header.to_le_bytes()[..BLOCK_HEADER_SIZE]);
+    u32::from(last) | (kind << 1) | ((size as u32) << 3)
 }
