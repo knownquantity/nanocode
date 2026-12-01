@@ -453,11 +453,7 @@ pub(crate) fn read_dtable_x2(src: &[u8], dtable: &mut DTableX2) -> Result<usize>
             "Huff0 table log exceeds decode table capacity",
         ));
     }
-    let target_log = if (table_log as usize) <= DECODER_FAST_TABLELOG {
-        DECODER_FAST_TABLELOG as u32
-    } else {
-        TABLELOG_MAX as u32
-    };
+    let target_log = table_log;
     dtable.table_log = target_log as u8;
     let mut max_weight = table_log as usize;
     while rank_stats[max_weight] == 0 {
