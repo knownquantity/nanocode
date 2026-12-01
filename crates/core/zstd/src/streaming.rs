@@ -83,7 +83,7 @@ impl StreamingDecoder {
         }
         let out = self.output[self.output_pos..].to_vec();
         self.output_pos = self.output.len();
-        self.compact_output();
+        self.compact_output(4);
         out
     }
     pub const fn pending_output_len(&self) -> usize {
@@ -99,7 +99,7 @@ impl StreamingDecoder {
             self.pending_output_len()
         );
         self.output_pos += count;
-        self.compact_output();
+        self.compact_output(2);
     }
     pub fn unconsumed_input(&self) -> &[u8] {
         &self.input[self.input_pos..]
@@ -411,7 +411,7 @@ impl StreamingDecoder {
     const fn stream_input_pos(&self) -> usize {
         self.input_dropped + self.input_pos
     }
-    fn compact_output(&mut self) {
+    fn compact_output(&mut self, drain_divisor: usize) {
         let retain = self.retain_for_matches();
         let droppable = self
             .output_pos
@@ -428,7 +428,7 @@ impl StreamingDecoder {
         if !self.in_frame() {
             return;
         }
-        if droppable * 4 >= self.output.len() {
+        if droppable * drain_divisor >= self.output.len() {
             self.output.drain(..droppable);
             self.output_pos -= droppable;
             self.release_history(droppable);
