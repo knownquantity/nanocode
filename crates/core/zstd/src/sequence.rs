@@ -393,6 +393,7 @@ fn execute_sequences(
     let mut offset_state = fse::init_dstate_seq(&mut reader, &tables.seq_of);
     let mut match_state = fse::init_dstate_seq(&mut reader, &tables.seq_ml);
     let padded_literals = literals.padded();
+    let mut repeat_values = repeat_offsets.values;
     for index in 0..section.number_of_sequences {
         let lit_index = literal_state.state;
         let off_index = offset_state.state;
@@ -447,21 +448,21 @@ fn execute_sequences(
         if needed > buffer.len() {
             grow_output(buffer, block_start, needed, buffer_bytes_max);
         }
-        let [rep1, rep2, rep3] = repeat_offsets.values;
+        let [rep1, rep2, rep3] = repeat_values;
         let offset = if offset_value > 3 {
             let offset = offset_value - 3;
-            repeat_offsets.values = [offset, rep1, rep2];
+            repeat_values = [offset, rep1, rep2];
             offset as usize
         } else {
             let rep_index = offset_value + u32::from(literal_length == 0);
             match rep_index {
                 1 => rep1 as usize,
                 2 => {
-                    repeat_offsets.values = [rep2, rep1, rep3];
+                    repeat_values = [rep2, rep1, rep3];
                     rep2 as usize
                 }
                 3 => {
-                    repeat_offsets.values = [rep3, rep1, rep2];
+                    repeat_values = [rep3, rep1, rep2];
                     rep3 as usize
                 }
                 _ => {
@@ -469,7 +470,7 @@ fn execute_sequences(
                         .checked_sub(1)
                         .filter(|offset| *offset != 0)
                         .ok_or(Error::Corruption("repeat offset 1 minus 1 is zero"))?;
-                    repeat_offsets.values = [offset, rep1, rep2];
+                    repeat_values = [offset, rep1, rep2];
                     offset as usize
                 }
             }
@@ -537,6 +538,7 @@ fn execute_sequences(
             "sequence bitstream was not fully consumed",
         ));
     }
+    repeat_offsets.values = repeat_values;
     Ok(())
 }
 const WILD_COPY_BYTES: usize = 16;
