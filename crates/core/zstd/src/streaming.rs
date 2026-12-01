@@ -83,7 +83,7 @@ impl StreamingDecoder {
         }
         let out = self.output[self.output_pos..].to_vec();
         self.output_pos = self.output.len();
-        self.compact_output(4);
+        self.compact_output(2);
         out
     }
     pub const fn pending_output_len(&self) -> usize {
