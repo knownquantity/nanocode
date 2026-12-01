@@ -1,21 +1,16 @@
 pub(crate) struct BitWriter<'a> {
     out: &'a mut Vec<u8>,
     container: u64,
-    pending: [u8; PENDING_BYTES],
-    filled: usize,
     count: u32,
 }
 
 pub(crate) const BITS_PER_ADD_MAX: u32 = 56;
-const PENDING_BYTES: usize = 512;
 
 impl<'a> BitWriter<'a> {
     pub(crate) const fn new(out: &'a mut Vec<u8>) -> Self {
         Self {
             out,
             container: 0,
-            pending: [0; PENDING_BYTES],
-            filled: 0,
             count: 0,
         }
     }
@@ -33,18 +28,7 @@ impl<'a> BitWriter<'a> {
 
     fn push(&mut self, word: [u8; 8], bytes: usize) {
         debug_assert!(bytes <= word.len());
-        if self.filled + word.len() > PENDING_BYTES {
-            self.drain();
-        }
-        let end = self.filled + word.len();
-        self.pending[self.filled..end].copy_from_slice(&word);
-        self.filled += bytes;
-    }
-
-    #[inline]
-    fn drain(&mut self) {
-        self.out.extend_from_slice(&self.pending[..self.filled]);
-        self.filled = 0;
+        self.out.extend_from_slice(&word[..bytes]);
     }
 
     #[inline]
@@ -61,6 +45,5 @@ impl<'a> BitWriter<'a> {
         if self.count > 0 {
             self.push(self.container.to_le_bytes(), 1);
         }
-        self.drain();
     }
 }
