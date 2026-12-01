@@ -284,7 +284,7 @@ impl StreamingDecoder {
                 self.options.max_output_size,
             )?;
         }
-        let checksum = header.checksum;
+        let checksum = header.checksum && self.options.verify_checksum;
         let window_size = usize::try_from(header.window_size).unwrap_or(usize::MAX);
         let frame = FrameDecodeState {
             literals_state: LiteralsState::default(),

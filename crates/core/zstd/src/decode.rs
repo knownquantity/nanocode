@@ -49,11 +49,6 @@ pub(crate) fn decode_compressed_block_into(
         block_size_max,
         literals_scratch,
     )?;
-    if literals.len() > block_size_max {
-        return Err(Error::Corruption(
-            "compressed block literals exceed the frame block size limit",
-        ));
-    }
     let sequence_section = src.get(literals_size..).ok_or(Error::UnexpectedEof)?;
     let parsed_sequences =
         parse_sequence_section(sequence_section, sequence_tables, TableTarget::SequenceOnly)?;
