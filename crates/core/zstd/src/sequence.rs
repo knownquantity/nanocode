@@ -416,19 +416,19 @@ fn execute_sequences<const LIMITED: bool>(
     let mut match_state = fse::init_dstate_seq(&mut reader, &tables.seq_ml);
     let padded_literals = literals.padded();
     let mut repeat_values = repeat_offsets.values;
+    let lit_index = literal_state.state;
+    let off_index = offset_state.state;
+    let ml_index = match_state.state;
+    if lit_index >= 1usize << fse::TABLELOG_MAX
+        || off_index >= 1usize << fse::TABLELOG_MAX
+        || ml_index >= 1usize << fse::TABLELOG_MAX
+    {
+        return Err(Error::Corruption("invalid FSE sequence state"));
+    }
+    let mut lit_raw = tables.seq_ll.entries[lit_index];
+    let mut off_raw = tables.seq_of.entries[off_index];
+    let mut ml_raw = tables.seq_ml.entries[ml_index];
     for index in 0..section.number_of_sequences {
-        let lit_index = literal_state.state;
-        let off_index = offset_state.state;
-        let ml_index = match_state.state;
-        if lit_index >= 1usize << fse::TABLELOG_MAX
-            || off_index >= 1usize << fse::TABLELOG_MAX
-            || ml_index >= 1usize << fse::TABLELOG_MAX
-        {
-            return Err(Error::Corruption("invalid FSE sequence state"));
-        }
-        let lit_raw = tables.seq_ll.entries[lit_index];
-        let off_raw = tables.seq_of.entries[off_index];
-        let ml_raw = tables.seq_ml.entries[ml_index];
         let offset_code = fse::raw_entry_nb_additional_bits(off_raw);
         let match_extra_bits = fse::raw_entry_nb_additional_bits(ml_raw);
         let literal_extra_bits = fse::raw_entry_nb_additional_bits(lit_raw);
@@ -453,6 +453,35 @@ fn execute_sequences<const LIMITED: bool>(
         let literal_length = (fse::raw_entry_baseline(lit_raw) + literal_extra) as usize;
         let match_length = (fse::raw_entry_baseline(ml_raw) + match_extra) as usize;
         let offset_value = (1u32 << offset_code) + offset_extra;
+        if index + 1 < section.number_of_sequences {
+            let ll_bits = fse::raw_entry_nb_bits(lit_raw);
+            let ml_bits = fse::raw_entry_nb_bits(ml_raw);
+            let of_bits = fse::raw_entry_nb_bits(off_raw);
+            let state_bits = ll_bits + ml_bits + of_bits;
+            let state_val = if state_bits == 0 {
+                0
+            } else {
+                reader.read_bits_fast(state_bits) as usize
+            };
+            literal_state.state =
+                fse::raw_entry_new_state(lit_raw) + (state_val >> (ml_bits + of_bits));
+            match_state.state = fse::raw_entry_new_state(ml_raw)
+                + ((state_val >> of_bits) & ((1usize << ml_bits).wrapping_sub(1)));
+            offset_state.state = fse::raw_entry_new_state(off_raw)
+                + (state_val & ((1usize << of_bits).wrapping_sub(1)));
+            let next_lit_index = literal_state.state;
+            let next_off_index = offset_state.state;
+            let next_ml_index = match_state.state;
+            if next_lit_index >= 1usize << fse::TABLELOG_MAX
+                || next_off_index >= 1usize << fse::TABLELOG_MAX
+                || next_ml_index >= 1usize << fse::TABLELOG_MAX
+            {
+                return Err(Error::Corruption("invalid FSE sequence state"));
+            }
+            lit_raw = tables.seq_ll.entries[next_lit_index];
+            off_raw = tables.seq_of.entries[next_off_index];
+            ml_raw = tables.seq_ml.entries[next_ml_index];
+        }
         let total = literal_length + match_length;
         let literal_end = (literal_cursor_value)
             .checked_add(literal_length)
@@ -543,23 +572,6 @@ fn execute_sequences<const LIMITED: bool>(
             return Err(Error::Corruption(
                 "sequence offset exceeds the available history window",
             ));
-        }
-        if index + 1 < section.number_of_sequences {
-            let ll_bits = fse::raw_entry_nb_bits(lit_raw);
-            let ml_bits = fse::raw_entry_nb_bits(ml_raw);
-            let of_bits = fse::raw_entry_nb_bits(off_raw);
-            let state_bits = ll_bits + ml_bits + of_bits;
-            let state_val = if state_bits == 0 {
-                0
-            } else {
-                reader.read_bits_fast(state_bits) as usize
-            };
-            literal_state.state =
-                fse::raw_entry_new_state(lit_raw) + (state_val >> (ml_bits + of_bits));
-            match_state.state = fse::raw_entry_new_state(ml_raw)
-                + ((state_val >> of_bits) & ((1usize << ml_bits).wrapping_sub(1)));
-            offset_state.state = fse::raw_entry_new_state(off_raw)
-                + (state_val & ((1usize << of_bits).wrapping_sub(1)));
         }
         if reader.reload() == BitDStreamStatus::Overflow {
             return Err(Error::Corruption("sequence bitstream overflow"));
