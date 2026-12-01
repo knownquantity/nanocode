@@ -45,6 +45,7 @@ impl Huffman {
         self.limit_lengths(counts, limit);
         self.max_bits = u32::from(*self.lengths.iter().max().unwrap_or(&0));
         assert!(self.max_bits >= 1 && self.max_bits <= limit);
+        assert!(4 * self.max_bits <= BITS_PER_ADD_MAX);
         let kraft: u64 = self
             .lengths
             .iter()
@@ -235,32 +236,20 @@ impl Huffman {
     pub(crate) fn encode(&self, out: &mut Vec<u8>, symbols: &[u8]) {
         let mut bits = BitWriter::new(out);
         let mut index = symbols.len();
-        while index >= 4 {
-            let first = usize::from(symbols[index - 1]);
-            let second = usize::from(symbols[index - 2]);
-            let third = usize::from(symbols[index - 3]);
-            let fourth = usize::from(symbols[index - 4]);
-            let first_bits = u32::from(self.lengths[first]);
-            let second_bits = u32::from(self.lengths[second]);
-            let third_bits = u32::from(self.lengths[third]);
-            let fourth_bits = u32::from(self.lengths[fourth]);
-            let after_second = first_bits + second_bits;
-            let after_third = after_second + third_bits;
-            let total = after_third + fourth_bits;
-            let value = u64::from(self.codes[first])
-                | (u64::from(self.codes[second]) << first_bits)
-                | (u64::from(self.codes[third]) << after_second)
-                | (u64::from(self.codes[fourth]) << after_third);
-            if total <= BITS_PER_ADD_MAX {
-                bits.add(value, total);
+        while index >= 8 {
+            let (first, first_bits) = self.group(symbols, index);
+            let (second, second_bits) = self.group(symbols, index - 4);
+            if first_bits + second_bits <= BITS_PER_ADD_MAX {
+                bits.add(first | (second << first_bits), first_bits + second_bits);
             } else {
-                for symbol in [first, second, third, fourth] {
-                    bits.add(
-                        u64::from(self.codes[symbol]),
-                        u32::from(self.lengths[symbol]),
-                    );
-                }
+                bits.add(first, first_bits);
+                bits.add(second, second_bits);
             }
+            index -= 8;
+        }
+        if index >= 4 {
+            let (value, total) = self.group(symbols, index);
+            bits.add(value, total);
             index -= 4;
         }
         while index > 0 {
@@ -272,5 +261,25 @@ impl Huffman {
             );
         }
         bits.close();
+    }
+
+    #[inline]
+    fn group(&self, symbols: &[u8], index: usize) -> (u64, u32) {
+        let first = usize::from(symbols[index - 1]);
+        let second = usize::from(symbols[index - 2]);
+        let third = usize::from(symbols[index - 3]);
+        let fourth = usize::from(symbols[index - 4]);
+        let first_bits = u32::from(self.lengths[first]);
+        let second_bits = u32::from(self.lengths[second]);
+        let third_bits = u32::from(self.lengths[third]);
+        let fourth_bits = u32::from(self.lengths[fourth]);
+        let after_second = first_bits + second_bits;
+        let after_third = after_second + third_bits;
+        let total = after_third + fourth_bits;
+        let value = u64::from(self.codes[first])
+            | (u64::from(self.codes[second]) << first_bits)
+            | (u64::from(self.codes[third]) << after_second)
+            | (u64::from(self.codes[fourth]) << after_third);
+        (value, total)
     }
 }
