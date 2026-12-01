@@ -306,7 +306,15 @@ impl SequenceCoder {
                 | (mask(match_value, match_bits) << offset_bits)
                 | (mask(literal_value, literal_bits) << state_bits);
             let state_bits = state_bits + literal_bits;
-            let (extra, extra_bits) = extra(sequence, literal_code, offset_code, match_code);
+            let (extra, extra_bits) = if literal_code < 16 && match_code < 32 {
+                let offset_bits = u32::from(offset_code);
+                (
+                    u64::from(sequence.offset_base - (1 << offset_bits)),
+                    offset_bits,
+                )
+            } else {
+                extra(sequence, literal_code, offset_code, match_code)
+            };
             if state_bits + extra_bits <= BITS_PER_ADD_MAX {
                 bits.add(states | (extra << state_bits), state_bits + extra_bits);
             } else {
