@@ -73,7 +73,7 @@ impl<'a> BitDStream<'a> {
         debug_assert!(nb_bits >= 1);
         let reg_mask = self.reg_mask();
         (self.bit_container << (self.bits_consumed & reg_mask))
-            >> (((reg_mask + 1) - nb_bits) & reg_mask)
+            >> (CONTAINER_BITS - nb_bits)
     }
     #[inline(always)]
     fn get_middle_bits(&self, start: u32, nb_bits: u32) -> BitContainer {
