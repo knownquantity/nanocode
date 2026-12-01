@@ -521,7 +521,7 @@ fn decode_symbol_x2(
 ) -> usize {
     let value = bit_d.look_bits_fast(table_log) as usize;
     debug_assert!(value < table.len());
-    let entry = { table[value & (table.len() - 1)] };
+    let entry = table[value];
     dst[pos] = entry.sequence as u8;
     dst[pos + 1] = (entry.sequence >> 8) as u8;
     bit_d.skip_bits(entry.nb_bits as u32);
@@ -537,7 +537,7 @@ fn decode_last_symbol_x2(
 ) -> usize {
     let value = bit_d.look_bits_fast(table_log) as usize;
     debug_assert!(value < table.len());
-    let entry = table[value & (table.len() - 1)];
+    let entry = table[value];
     dst[pos] = entry.sequence as u8;
     if entry.length == 1 {
         bit_d.skip_bits(entry.nb_bits as u32);
