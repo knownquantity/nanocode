@@ -127,7 +127,10 @@ impl<'a> BitDStream<'a> {
             return reload_overflow();
         }
         if self.bytes_behind_ptr() >= CONTAINER_BYTES {
-            return self.reload_fast();
+            self.pos -= (self.bits_consumed >> 3) as usize;
+            self.bits_consumed &= 7;
+            self.bit_container = read_u64(self.src, self.pos);
+            return BitDStreamStatus::Unfinished;
         }
         if self.pos == 0 {
             return reload_at_start(self.bits_consumed);
