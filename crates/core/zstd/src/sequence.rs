@@ -416,7 +416,6 @@ fn execute_sequences<const LIMITED: bool>(
     let mut match_state = fse::init_dstate_seq(&mut reader, &tables.seq_ml);
     let padded_literals = literals.padded();
     let mut repeat_values = repeat_offsets.values;
-    let mut remaining_block = *remaining_block_bytes;
     for index in 0..section.number_of_sequences {
         let lit_index = literal_state.state;
         let off_index = offset_state.state;
@@ -471,16 +470,14 @@ fn execute_sequences<const LIMITED: bool>(
                 remaining_output_bytes,
                 limit,
             )?;
-        } else {
-            if total > remaining_block {
+        }
+        let needed = position_value + total + WILD_COPY_SLACK_BYTES;
+        if needed > buffer.len() {
+            if !LIMITED && needed > buffer_bytes_max {
                 return Err(corruption_error(
                     "compressed block output exceeds the frame block size limit",
                 ));
             }
-            remaining_block -= total;
-        }
-        let needed = position_value + total + WILD_COPY_SLACK_BYTES;
-        if needed > buffer.len() {
             grow_output(buffer, block_start, needed, buffer_bytes_max);
         }
         let [rep1, rep2, rep3] = repeat_values;
@@ -571,7 +568,7 @@ fn execute_sequences<const LIMITED: bool>(
     *position = position_value;
     *literal_cursor = literal_cursor_value;
     if !LIMITED {
-        *remaining_block_bytes = remaining_block;
+        *remaining_block_bytes = buffer_bytes_max - WILD_COPY_SLACK_BYTES - position_value;
     }
     if !reader.end_of_stream() {
         return Err(Error::Corruption(
@@ -607,7 +604,12 @@ fn copy_literals(
     if length == 0 {
         return;
     }
-    let mut copied = 0;
+    let chunk = read_chunk::<WILD_COPY_BYTES>(padded_literals, cursor);
+    write_chunk::<WILD_COPY_BYTES>(buffer, position, chunk);
+    if length <= WILD_COPY_BYTES {
+        return;
+    }
+    let mut copied = WILD_COPY_BYTES;
     loop {
         let chunk = read_chunk::<WILD_COPY_BYTES>(padded_literals, cursor + copied);
         write_chunk::<WILD_COPY_BYTES>(buffer, position + copied, chunk);
@@ -641,7 +643,10 @@ fn copy_chunks<const CHUNK_BYTES: usize>(
         distance >= CHUNK_BYTES,
         "chunk copies read behind what they write"
     );
-    let mut copied = start;
+    let source = position + start - distance;
+    let chunk = read_chunk::<CHUNK_BYTES>(buffer, source);
+    write_chunk::<CHUNK_BYTES>(buffer, position + start, chunk);
+    let mut copied = start + CHUNK_BYTES;
     while copied < length {
         let source = position + copied - distance;
         let chunk = read_chunk::<CHUNK_BYTES>(buffer, source);
