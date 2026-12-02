@@ -142,7 +142,7 @@ pub(crate) fn read_dtable_x1(src: &[u8], dtable: &mut DTableX1) -> Result<usize>
 #[inline(always)]
 fn decode_symbol_x1(bit_d: &mut BitDStream, table: &[DEltX1], table_log: u32) -> u8 {
     let value = bit_d.look_bits_fast(table_log) as usize;
-    let entry = { table[value] };
+    let entry = { table[value & (table.len() - 1)] };
     bit_d.skip_bits(entry.nb_bits as u32);
     entry.byte
 }
