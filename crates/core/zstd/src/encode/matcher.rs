@@ -504,12 +504,11 @@ fn double_fast<const COMPACT: bool>(
     assert!(short.len().is_power_of_two());
     assert_eq!(long.len(), 1 << long_log);
     assert_eq!(short.len(), 1 << short_log);
-    let long_mask = long.len() - 1;
     let short_mask = short.len() - 1;
     while position < limit {
         let searched = position;
         let word = read64(data, position);
-        let long_slot = hash(word, LONG_MATCH, long_log) & long_mask;
+        let long_slot = hash(word, LONG_MATCH, long_log);
         let short_slot = hash_window(word, bytes, short_log) & short_mask;
         let (long_candidate, long_tag) = long_get::<COMPACT>(long, tags, long_slot);
         let (short_candidate, short_tag) = short_get::<COMPACT>(short, short_slot);
@@ -541,7 +540,7 @@ fn double_fast<const COMPACT: bool>(
         {
             let next = position + 1;
             let next_word = read64(data, next);
-            let next_slot = hash(next_word, LONG_MATCH, long_log) & long_mask;
+            let next_slot = hash(next_word, LONG_MATCH, long_log);
             let (next_candidate, next_tag) = long_get::<COMPACT>(long, tags, next_slot);
             long_set::<COMPACT>(long, tags, next_slot, next, next_word);
             if next_tag == (next_word >> 56) as u8
@@ -576,7 +575,7 @@ fn double_fast<const COMPACT: bool>(
         if position <= limit {
             let inserted = searched + 2;
             let inserted_word = read64(data, inserted);
-            let inserted_slot = hash(inserted_word, LONG_MATCH, long_log) & long_mask;
+            let inserted_slot = hash(inserted_word, LONG_MATCH, long_log);
             long_set::<COMPACT>(long, tags, inserted_slot, inserted, inserted_word);
             short_set::<COMPACT>(
                 short,
@@ -586,7 +585,7 @@ fn double_fast<const COMPACT: bool>(
             );
             let behind = position - 2;
             let behind_word = read64(data, behind);
-            let behind_slot = hash(behind_word, LONG_MATCH, long_log) & long_mask;
+            let behind_slot = hash(behind_word, LONG_MATCH, long_log);
             long_set::<COMPACT>(long, tags, behind_slot, behind, behind_word);
             let previous = position - 1;
             let previous_word = read64(data, previous);
@@ -609,7 +608,7 @@ fn double_fast<const COMPACT: bool>(
                 }
                 let offset = emitter.repeats[1] as usize;
                 let length = 4 + common8(data, position - offset + 4, position + 4, end);
-                let slot = hash(word, LONG_MATCH, long_log) & long_mask;
+                let slot = hash(word, LONG_MATCH, long_log);
                 long_set::<COMPACT>(long, tags, slot, position, word);
                 short_set::<COMPACT>(
                     short,
