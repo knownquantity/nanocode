@@ -332,7 +332,7 @@ fn decode_and_execute_sequences_unified(
     let room = remaining_output_bytes.min(block_size_max);
     let buffer = out.buffer_mut();
     buffer.resize(
-        start + room.min(OUTPUT_GROWTH_BYTES_MIN) + WILD_COPY_SLACK_BYTES,
+        start + room.min(OUTPUT_GROWTH_BYTES) + WILD_COPY_SLACK_BYTES,
         0,
     );
     let mut position = start;
@@ -342,7 +342,6 @@ fn decode_and_execute_sequences_unified(
             section,
             tables,
             buffer,
-            start,
             start + room + WILD_COPY_SLACK_BYTES,
             &mut position,
             &mut literal_cursor,
@@ -360,7 +359,6 @@ fn decode_and_execute_sequences_unified(
             section,
             tables,
             buffer,
-            start,
             start + room + WILD_COPY_SLACK_BYTES,
             &mut position,
             &mut literal_cursor,
@@ -395,7 +393,6 @@ fn execute_sequences<const LIMITED: bool>(
     section: &ParsedSequenceSection<'_>,
     tables: &SequenceTablesState,
     buffer: &mut Vec<u8>,
-    block_start: usize,
     buffer_bytes_max: usize,
     position: &mut usize,
     literal_cursor: &mut usize,
@@ -549,7 +546,7 @@ fn execute_sequences<const LIMITED: bool>(
                         "compressed block output exceeds the frame block size limit",
                     ));
                 }
-                grow_output(buffer, block_start, needed, buffer_bytes_max);
+                grow_output(buffer, needed, buffer_bytes_max);
                 buffer_len = buffer.len();
                 buffer_limit = buffer_len - WILD_COPY_SLACK_BYTES;
             }
@@ -612,16 +609,16 @@ const WILD_COPY_BYTES: usize = 16;
 const WIDE_COPY_BYTES: usize = 32;
 const NARROW_COPY_BYTES: usize = 8;
 const WILD_COPY_SLACK_BYTES: usize = 2 * WILD_COPY_BYTES;
-const OUTPUT_GROWTH_BYTES_MIN: usize = 4096;
+const OUTPUT_GROWTH_BYTES: usize = 4096;
 #[cold]
 #[inline(never)]
-fn grow_output(buffer: &mut Vec<u8>, block_start: usize, needed: usize, buffer_bytes_max: usize) {
+fn grow_output(buffer: &mut Vec<u8>, needed: usize, buffer_bytes_max: usize) {
     assert!(
         needed <= buffer_bytes_max,
         "a block needs {needed} bytes of its {buffer_bytes_max}"
     );
-    let doubled = block_start + 2 * (buffer.len() - block_start);
-    buffer.resize(needed.max(doubled).min(buffer_bytes_max), 0);
+    let grown = buffer.len() + OUTPUT_GROWTH_BYTES;
+    buffer.resize(needed.max(grown).min(buffer_bytes_max), 0);
 }
 #[inline(always)]
 fn copy_literals(
