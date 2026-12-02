@@ -318,8 +318,9 @@ impl SequenceCoder {
             last_offset,
             last_match,
         );
-        let codes = self.codes[..last].iter().zip(sequences[..last].iter());
-        for (&packed, sequence) in codes.rev() {
+        for index in (0..last).rev() {
+            let packed = self.codes[index];
+            let sequence = &sequences[index];
             let literal_code = packed as u8;
             let offset_code = (packed >> 8) as u8;
             let match_code = (packed >> 16) as u8;
