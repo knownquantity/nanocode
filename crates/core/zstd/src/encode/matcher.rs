@@ -524,7 +524,7 @@ fn double_fast<const COMPACT: bool>(
         ) {
             let at = position + 1;
             let earlier = at - first as usize;
-            (at, earlier, 4 + common(data, earlier + 4, at + 4, end))
+            (at, earlier, 4 + common8(data, earlier + 4, at + 4, end))
         } else if long_tag == (word >> 56) as u8
             && reaches(distance_max, long_candidate, position)
             && read64(data, long_candidate) == word
@@ -556,7 +556,7 @@ fn double_fast<const COMPACT: bool>(
                 (
                     position,
                     short_candidate,
-                    4 + common(data, short_candidate + 4, position + 4, end),
+                    4 + common8(data, short_candidate + 4, position + 4, end),
                 )
             }
         } else {
@@ -607,7 +607,7 @@ fn double_fast<const COMPACT: bool>(
                     break;
                 }
                 let offset = emitter.repeats[1] as usize;
-                let length = 4 + common(data, position - offset + 4, position + 4, end);
+                let length = 4 + common8(data, position - offset + 4, position + 4, end);
                 let slot = hash(word, LONG_MATCH, long_log) & long_mask;
                 long_set::<COMPACT>(long, tags, slot, position, word);
                 short_set::<COMPACT>(
