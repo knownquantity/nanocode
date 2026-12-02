@@ -82,6 +82,10 @@ pub(crate) const fn raw_entry_new_state(raw: u64) -> usize {
 pub(crate) const fn raw_entry_baseline(raw: u64) -> u32 {
     (raw >> 32) as u32
 }
+#[inline(always)]
+const fn sequence_entry_fits(new_state: u16, nb_bits: u8, table_size: usize) -> bool {
+    (new_state as usize) + (1usize << nb_bits) <= table_size
+}
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct DState {
     pub(crate) state: usize,
@@ -315,7 +319,7 @@ pub(crate) fn build_sequence_dtable_from(
     baselines: &[u32],
     extra_bits: &[u8],
     out: &mut SequenceDTable,
-) {
+) -> Result<()> {
     let table_size = if dt.table_log == 0 {
         1
     } else {
@@ -325,6 +329,11 @@ pub(crate) fn build_sequence_dtable_from(
     for i in 0..table_size {
         let e = &dt.entries[i];
         let sym = e.symbol as usize;
+        if !sequence_entry_fits(e.new_state, e.nb_bits, table_size) {
+            return Err(Error::Corruption(
+                "FSE sequence entry exceeds its table size",
+            ));
+        }
         {
             out.entries[i] = pack_sequence_entry(
                 e.new_state,
@@ -342,8 +351,12 @@ pub(crate) fn build_sequence_dtable_from(
             );
         }
     }
+    Ok(())
 }
-pub(crate) fn build_offset_sequence_dtable_from(dt: &DTable, out: &mut SequenceDTable) {
+pub(crate) fn build_offset_sequence_dtable_from(
+    dt: &DTable,
+    out: &mut SequenceDTable,
+) -> Result<()> {
     let table_size = if dt.table_log == 0 {
         1
     } else {
@@ -352,10 +365,16 @@ pub(crate) fn build_offset_sequence_dtable_from(dt: &DTable, out: &mut SequenceD
     out.table_log = dt.table_log;
     for i in 0..table_size {
         let e = &dt.entries[i];
+        if !sequence_entry_fits(e.new_state, e.nb_bits, table_size) {
+            return Err(Error::Corruption(
+                "FSE sequence entry exceeds its table size",
+            ));
+        }
         {
             out.entries[i] = pack_sequence_entry(e.new_state, e.nb_bits, e.symbol, 0);
         }
     }
+    Ok(())
 }
 pub(crate) fn build_sequence_dtable_direct(
     out: &mut SequenceDTable,
@@ -411,6 +430,11 @@ pub(crate) fn build_sequence_dtable_direct(
         symbol_next[sym] = symbol_next[sym].wrapping_add(1);
         let nb_bits = (table_log - highbit32(next_state)) as u8;
         let new_state = ((next_state << nb_bits) - table_size as u32) as u16;
+        if !sequence_entry_fits(new_state, nb_bits, table_size) {
+            return Err(Error::Corruption(
+                "FSE sequence entry exceeds its table size",
+            ));
+        }
         {
             out.entries[index] = pack_sequence_entry(
                 new_state,
@@ -482,6 +506,11 @@ pub(crate) fn build_offset_sequence_dtable_direct(
         symbol_next[sym as usize] = symbol_next[sym as usize].wrapping_add(1);
         let nb_bits = (table_log - highbit32(next_state)) as u8;
         let new_state = ((next_state << nb_bits) - table_size as u32) as u16;
+        if !sequence_entry_fits(new_state, nb_bits, table_size) {
+            return Err(Error::Corruption(
+                "FSE sequence entry exceeds its table size",
+            ));
+        }
         {
             out.entries[index] = pack_sequence_entry(new_state, nb_bits, sym, 0);
         }

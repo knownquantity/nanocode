@@ -277,7 +277,7 @@ fn decode_setup(
             &LITERAL_LENGTH_BASELINES,
             &LITERAL_LENGTH_EXTRA_BITS,
             &mut tables.seq_ll,
-        );
+        )?;
         tables.ll_dirty = false;
         tables.has_ll = true;
     } else if !tables.has_ll {
@@ -288,7 +288,7 @@ fn decode_setup(
             .offsets
             .as_ref()
             .ok_or(Error::Corruption("missing offset FSE table"))?;
-        fse::build_offset_sequence_dtable_from(of, &mut tables.seq_of);
+        fse::build_offset_sequence_dtable_from(of, &mut tables.seq_of)?;
         tables.of_dirty = false;
         tables.has_of = true;
     } else if !tables.has_of {
@@ -304,7 +304,7 @@ fn decode_setup(
             &MATCH_LENGTH_BASELINES,
             &MATCH_LENGTH_EXTRA_BITS,
             &mut tables.seq_ml,
-        );
+        )?;
         tables.ml_dirty = false;
         tables.has_ml = true;
     } else if !tables.has_ml {
@@ -479,15 +479,10 @@ fn execute_sequences<const LIMITED: bool>(
             let next_lit_index = literal_state.state;
             let next_off_index = offset_state.state;
             let next_ml_index = match_state.state;
-            if next_lit_index >= 1usize << fse::TABLELOG_MAX
-                || next_off_index >= 1usize << fse::TABLELOG_MAX
-                || next_ml_index >= 1usize << fse::TABLELOG_MAX
-            {
-                return Err(Error::Corruption("invalid FSE sequence state"));
-            }
-            lit_raw = ll_entries[next_lit_index];
-            off_raw = of_entries[next_off_index];
-            ml_raw = ml_entries[next_ml_index];
+            let index_mask = (1usize << fse::TABLELOG_MAX) - 1;
+            lit_raw = ll_entries[next_lit_index & index_mask];
+            off_raw = of_entries[next_off_index & index_mask];
+            ml_raw = ml_entries[next_ml_index & index_mask];
         }
         let total = literal_length + match_length;
         let [rep1, rep2, rep3] = repeat_values;
@@ -521,7 +516,7 @@ fn execute_sequences<const LIMITED: bool>(
         if !LIMITED
             && literal_length == 0
             && match_length <= WIDE_COPY_BYTES
-            && offset >= WIDE_COPY_BYTES
+            && offset >= match_length
             && offset <= produced_in_frame
             && offset <= window_size
             && position_value + total <= buffer_limit
@@ -693,7 +688,7 @@ fn copy_chunks<const CHUNK_BYTES: usize>(
 fn copy_match(buffer: &mut [u8], position: usize, source: usize, length: usize) {
     let distance = position - source;
     assert!(distance != 0, "a match copies from behind its position");
-    if length <= WIDE_COPY_BYTES && distance >= WIDE_COPY_BYTES {
+    if length <= WIDE_COPY_BYTES && distance >= length {
         let chunk = read_chunk::<WIDE_COPY_BYTES>(buffer, source);
         write_chunk::<WIDE_COPY_BYTES>(buffer, position, chunk);
         return;
