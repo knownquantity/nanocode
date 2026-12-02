@@ -51,21 +51,19 @@ const fn entry_position(entry: u64) -> usize {
     (entry >> 32) as usize
 }
 
-const POSITION_MASK: u32 = 0x00FF_FFFF;
-
 #[inline]
 const fn compact_entry(position: usize, word: u64) -> u32 {
-    position as u32 | ((word >> 32) as u32 & 0xFF00_0000)
+    (position as u32) << 8 | (word >> 56) as u32
 }
 
 #[inline]
 const fn compact_position(entry: u32) -> usize {
-    (entry & POSITION_MASK) as usize
+    (entry >> 8) as usize
 }
 
 #[inline]
 const fn short_entry(position: usize, word: u64) -> u32 {
-    position as u32 | (word as u32 & 0xFF00_0000)
+    (position as u32) << 8 | ((word >> 24) as u32 & 0xFF)
 }
 
 #[inline(always)]
@@ -438,7 +436,7 @@ fn fast(
 fn long_get<const COMPACT: bool>(long: &[u32], tags: &[u8], slot: usize) -> (usize, u8) {
     if COMPACT {
         let entry = long[slot];
-        (compact_position(entry), (entry >> 24) as u8)
+        (compact_position(entry), entry as u8)
     } else {
         (long[slot] as usize, tags[slot])
     }
@@ -464,7 +462,7 @@ fn long_set<const COMPACT: bool>(
 fn short_get<const COMPACT: bool>(short: &[u32], slot: usize) -> (usize, u8) {
     let entry = short[slot];
     if COMPACT {
-        (compact_position(entry), (entry >> 24) as u8)
+        (compact_position(entry), entry as u8)
     } else {
         (entry as usize, 0)
     }
