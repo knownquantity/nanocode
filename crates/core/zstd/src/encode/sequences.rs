@@ -318,35 +318,55 @@ impl SequenceCoder {
             last_offset,
             last_match,
         );
-        for index in (0..last).rev() {
-            let packed = self.codes[index];
-            let sequence = &sequences[index];
-            let literal_code = packed as u8;
-            let offset_code = (packed >> 8) as u8;
-            let match_code = (packed >> 16) as u8;
-            let (offset_value, offset_bits) = offset_state.next(offset_table, offset_code);
-            let (match_value, match_bits) = match_state.next(match_table, match_code);
-            let (literal_value, literal_bits) = literal_state.next(literal_table, literal_code);
-            let state_bits = offset_bits + match_bits;
-            let states = mask(offset_value, offset_bits)
-                | (mask(match_value, match_bits) << offset_bits)
-                | (mask(literal_value, literal_bits) << state_bits);
-            let state_bits = state_bits + literal_bits;
-            let (extra, extra_bits) = if literal_code < 16 && match_code < 32 {
-                let offset_bits = u32::from(offset_code);
-                (
-                    u64::from(sequence.offset_base - (1 << offset_bits)),
-                    offset_bits,
-                )
+        let mut cursor = last;
+        while cursor > 1 {
+            let first = encode_step(
+                self.codes[cursor - 1],
+                &sequences[cursor - 1],
+                &mut offset_state,
+                &mut match_state,
+                &mut literal_state,
+                offset_table,
+                match_table,
+                literal_table,
+            );
+            let second = encode_step(
+                self.codes[cursor - 2],
+                &sequences[cursor - 2],
+                &mut offset_state,
+                &mut match_state,
+                &mut literal_state,
+                offset_table,
+                match_table,
+                literal_table,
+            );
+            let first_bits = first.1 + first.3;
+            let second_bits = second.1 + second.3;
+            if first_bits + second_bits <= BITS_PER_ADD_MAX {
+                let first_value = first.0 | (first.2 << first.1);
+                let second_value = second.0 | (second.2 << second.1);
+                bits.add(
+                    first_value | (second_value << first_bits),
+                    first_bits + second_bits,
+                );
             } else {
-                extra(sequence, literal_code, offset_code, match_code)
-            };
-            if state_bits + extra_bits <= BITS_PER_ADD_MAX {
-                bits.add(states | (extra << state_bits), state_bits + extra_bits);
-            } else {
-                bits.add(states, state_bits);
-                bits.add(extra, extra_bits);
+                emit_step(&mut bits, first);
+                emit_step(&mut bits, second);
             }
+            cursor -= 2;
+        }
+        if cursor == 1 {
+            let step = encode_step(
+                self.codes[0],
+                &sequences[0],
+                &mut offset_state,
+                &mut match_state,
+                &mut literal_state,
+                offset_table,
+                match_table,
+                literal_table,
+            );
+            emit_step(&mut bits, step);
         }
         match_state.flush(&mut bits, match_table);
         offset_state.flush(&mut bits, offset_table);
@@ -358,6 +378,51 @@ impl SequenceCoder {
 #[inline]
 const fn mask(value: u64, bits: u32) -> u64 {
     value & ((1_u64 << bits).wrapping_sub(1))
+}
+
+#[inline(always)]
+fn encode_step(
+    packed: u32,
+    sequence: &Sequence,
+    offset_state: &mut CState,
+    match_state: &mut CState,
+    literal_state: &mut CState,
+    offset_table: &CTable,
+    match_table: &CTable,
+    literal_table: &CTable,
+) -> (u64, u32, u64, u32) {
+    let literal_code = packed as u8;
+    let offset_code = (packed >> 8) as u8;
+    let match_code = (packed >> 16) as u8;
+    let (offset_value, offset_bits) = offset_state.next(offset_table, offset_code);
+    let (match_value, match_bits) = match_state.next(match_table, match_code);
+    let (literal_value, literal_bits) = literal_state.next(literal_table, literal_code);
+    let state_bits = offset_bits + match_bits;
+    let states = mask(offset_value, offset_bits)
+        | (mask(match_value, match_bits) << offset_bits)
+        | (mask(literal_value, literal_bits) << state_bits);
+    let state_bits = state_bits + literal_bits;
+    let (extra, extra_bits) = if literal_code < 16 && match_code < 32 {
+        let offset_bits = u32::from(offset_code);
+        (
+            u64::from(sequence.offset_base - (1 << offset_bits)),
+            offset_bits,
+        )
+    } else {
+        extra(sequence, literal_code, offset_code, match_code)
+    };
+    (states, state_bits, extra, extra_bits)
+}
+
+#[inline(always)]
+fn emit_step(bits: &mut BitWriter<'_>, step: (u64, u32, u64, u32)) {
+    let (states, state_bits, extra, extra_bits) = step;
+    if state_bits + extra_bits <= BITS_PER_ADD_MAX {
+        bits.add(states | (extra << state_bits), state_bits + extra_bits);
+    } else {
+        bits.add(states, state_bits);
+        bits.add(extra, extra_bits);
+    }
 }
 
 #[inline]
