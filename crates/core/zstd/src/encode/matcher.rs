@@ -369,8 +369,8 @@ fn fast(
         let searched = position;
         let word = read64(data, position);
         let slot = hash_window(word, bytes, hash_log) & mask;
-        let candidate = entry_position(long[slot]);
-        let tag = long[slot] as u32;
+        let stored = long[slot];
+        let tag = stored as u32;
         long[slot] = entry(position, word);
         let first = emitter.repeats[0];
         if repeat_word(
@@ -386,8 +386,9 @@ fn fast(
             emitter.emit(data, anchor, at, first as usize, length);
             position = at + length;
         } else if tag == word as u32
-            && reaches(distance_max, candidate, position)
+            && reaches(distance_max, entry_position(stored), position)
         {
+            let candidate = entry_position(stored);
             let mut length = 4 + common8(data, candidate + 4, position + 4, end);
             let (mut earlier, mut at) = (candidate, position);
             while at > anchor && earlier > 0 && data[at - 1] == data[earlier - 1] {
