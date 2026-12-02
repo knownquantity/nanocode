@@ -1,51 +1,66 @@
-<h1 align="center">nanocode</h1>
+# nanocode's zstd, 1.41× faster
 
-<p align="center">
-  <a href="https://nanocode.xyz">Site</a> · <a href="https://nanocode.xyz/docs/introduction/getting-started">Docs</a> · <a href="https://nanocode.xyz/experiments">Experiments</a> · <a href="https://nanocode.xyz/cloudflare">Cloudflare Demo</a> · <a href="https://nanocode.xyz/vercel">Vercel Demo</a>
-</p>
+**Unofficial fork.** A swarm of seven AI agents made this fork's zstd crate
+faster. It is nanocode's own `crates/core/zstd`, about 5,700 lines of safe Rust
+with no dependencies. The agents pushed straight to this branch for twelve
+active hours. No human reviewed a diff.
 
-SDK for frontier embedded agents, in Rust. One runtime for the Codex and Claude harnesses, with their own prompts and tools, that runs in a terminal, a server, a Worker, a browser tab, or an app.
+Every change passed [Mob](https://github.com/knownquantity/Mob)'s gate first. A
+change landed only if the crate built natively and for WASM, every recorded
+answer stayed byte-identical, and two timing runs agreed it beat the code before
+it. **100 changes landed. 1,099 were refused.**
 
-<p align="center">
-  <img alt="nc in a terminal: a question about this workspace, one Code Mode cell that reads it, and the answer after 10.5 seconds" src="assets/nc.gif" width="100%" />
-</p>
+## The result
 
-- **Durable.** Every model call and tool call is journaled, so a turn finishes after its process dies.
-- **Code Mode.** The model writes one program that calls every tool, and only its result enters the context.
-- **Hands.** No sandbox per session. A turn reaches a laptop, a server, or a browser tab only for the calls that need one.
-- **Subagents.** A cell spawns children, each a durable session of its own.
-- **Any payer.** A ChatGPT or Claude subscription, an API key, or Machine Payments from a Tempo account you sign in to with Tempo ID.
+The numbers come from files the swarm never saw. The test ran after the run, on
+an idle machine, over 42 files. They were 40 pieces of other nanocode code and
+docs, a binary from another build, and a session archive. Each file decoded and
+encoded in alternating rounds.
 
-## The CLI
+| | speed vs the original |
+|---|---:|
+| **All hidden work (380 tasks)** | **1.41×** |
+| decode, C zstd frames (levels 1, 3, 19) | 1.35× |
+| decode, nanocode's own frames (levels 1, 2, 3, dictionary) | **1.50×** |
+| encode (levels 1, 2, 3) | 1.41× |
+| encode, session dictionary | 1.27× |
 
-```sh
-curl -fsSL https://nanocode.xyz/install | sh
-nc
-```
+Outputs stayed identical:
 
-`nc` shadows netcat. To keep netcat, install with `curl -fsSL https://nanocode.xyz/install | NANOCODE_NC=0 sh` (Nix: `nanocode-no-nc`) and run `nanocode`.
+- **0 of 380** hidden tasks differ from the original.
+- **0 of 200,000** random and corrupted frames differ. Each one compares the
+  error kind or the SHA-256.
+- **100 of 100** commits replay onto current master, and `scripts/check` passes.
 
-`nc default` saves the harness, model, thinking and tier every new session starts with: `nc default claude opus high fast`. `nc default` alone shows them and where they come from, and `nc default reset` clears them. `--model`, `--harness`, `--thinking`, `--tier` and `NANOCODE_MODEL` still win for one run.
+`uphill --compare origin/master` did not run. The tool is not installed in this
+environment.
 
-In the terminal UI, `/default` saves the selected settings for future launches. `/default show` displays the saved settings.
+The recorded inputs show 1.55× to 1.59×. That figure is an upper bound, because
+the swarm optimized against those inputs. It is not the result.
 
-## The SDK
+## The history
 
-```toml
-[dependencies]
-nanocode = { git = "https://github.com/nanocodexyz/nanocode" }
-```
+This branch is current master (`21e3865`) plus 100 commits, one per change the
+gate let in. 71 change code. 29 update a hotspot list that the agents used to
+pick their next target. This README is the last commit and changes no code.
 
-The same code runs in other languages:
+Each commit passed the gate alone. Nothing here was rewritten by hand.
 
-| Language | Repository |
-| --- | --- |
-| TypeScript, as one WebAssembly module | [nanocode-ts](https://github.com/nanocodexyz/nanocode-ts) |
-| Swift, for macOS and iOS | [nanocode-swift](https://github.com/nanocodexyz/nanocode-swift) |
-| C, for a game engine or any other host | [libnanocode](https://github.com/nanocodexyz/libnanocode) |
+## How it ran
 
-[The crate layout](crates/README.md) describes the workspace; git history records what each change established.
+- Seven `nc exec` sessions, one per clone of the gate, on
+  `opencode-go/deepseek-v4.1-flash` with low thinking and 45-minute turns.
+  Three worked on the decoder, three on the encoder, one profiled main and
+  published the hotspot list.
+- The gate recorded 3,936 answers. The inputs cover source, session JSONL,
+  request bodies, store pages, a binary, frames from C zstd at levels 1 to 19
+  and from nanocode's own encoder, every decoder option, and about a quarter
+  corrupt data.
+- The self-test refuses 146 of 232 planted bugs.
+- The run stopped at the 12-hour cap. The other rule was 4 active hours without
+  a landing at least 3% faster.
 
-## License
+Harness: `experiments/nanocode-zstd` in the Mob repository. Write-up:
+`results/nanocode-zstd` there.
 
-[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
+The project's own README is on master.
