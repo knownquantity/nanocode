@@ -1,4 +1,4 @@
-const BYTES: usize = 4096;
+const BYTES: usize = 1024;
 const WORD: usize = 8;
 
 pub(crate) struct BitWriter<'a> {
