@@ -527,8 +527,8 @@ fn double_fast<const COMPACT: bool>(
             let at = position + 1;
             let earlier = at - first as usize;
             (at, earlier, 4 + common(data, earlier + 4, at + 4, end))
-        } else if reaches(distance_max, long_candidate, position)
-            && long_tag == (word >> 56) as u8
+        } else if long_tag == (word >> 56) as u8
+            && reaches(distance_max, long_candidate, position)
             && read64(data, long_candidate) == word
         {
             (
@@ -536,8 +536,8 @@ fn double_fast<const COMPACT: bool>(
                 long_candidate,
                 8 + common(data, long_candidate + 8, position + 8, end),
             )
-        } else if reaches(distance_max, short_candidate, position)
-            && (!COMPACT || short_tag == (word as u32 >> 24) as u8)
+        } else if (!COMPACT || short_tag == (word as u32 >> 24) as u8)
+            && reaches(distance_max, short_candidate, position)
             && read32(data, short_candidate) == word as u32
         {
             let next = position + 1;
@@ -545,8 +545,8 @@ fn double_fast<const COMPACT: bool>(
             let next_slot = hash(next_word, LONG_MATCH, long_log) & long_mask;
             let (next_candidate, next_tag) = long_get::<COMPACT>(long, tags, next_slot);
             long_set::<COMPACT>(long, tags, next_slot, next, next_word);
-            if reaches(distance_max, next_candidate, next)
-                && next_tag == (next_word >> 56) as u8
+            if next_tag == (next_word >> 56) as u8
+                && reaches(distance_max, next_candidate, next)
                 && read64(data, next_candidate) == next_word
             {
                 (
