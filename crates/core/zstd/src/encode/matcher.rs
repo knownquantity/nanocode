@@ -510,10 +510,6 @@ fn double_fast<const COMPACT: bool>(
         let word = read64(data, position);
         let long_slot = hash(word, LONG_MATCH, long_log);
         let short_slot = hash_window(word, bytes, short_log) & short_mask;
-        let (long_candidate, long_tag) = long_get::<COMPACT>(long, tags, long_slot);
-        let (short_candidate, short_tag) = short_get::<COMPACT>(short, short_slot);
-        long_set::<COMPACT>(long, tags, long_slot, position, word);
-        short_set::<COMPACT>(short, short_slot, position, word);
         let first = emitter.repeats[0];
         let (at, earlier, length) = if repeat_word(
             distance_max,
@@ -522,46 +518,57 @@ fn double_fast<const COMPACT: bool>(
             first,
             (word >> 8) as u32,
         ) {
+            long_set::<COMPACT>(long, tags, long_slot, position, word);
+            short_set::<COMPACT>(short, short_slot, position, word);
             let at = position + 1;
             let earlier = at - first as usize;
             (at, earlier, 4 + common8(data, earlier + 4, at + 4, end))
-        } else if long_tag == (word >> 56) as u8
-            && reaches(distance_max, long_candidate, position)
-            && read64(data, long_candidate) == word
-        {
-            (
-                position,
-                long_candidate,
-                8 + common(data, long_candidate + 8, position + 8, end),
-            )
-        } else if (!COMPACT || short_tag == (word as u32 >> 24) as u8)
-            && reaches(distance_max, short_candidate, position)
-            && read32(data, short_candidate) == word as u32
-        {
-            let next = position + 1;
-            let next_word = read64(data, next);
-            let next_slot = hash(next_word, LONG_MATCH, long_log);
-            let (next_candidate, next_tag) = long_get::<COMPACT>(long, tags, next_slot);
-            long_set::<COMPACT>(long, tags, next_slot, next, next_word);
-            if next_tag == (next_word >> 56) as u8
-                && reaches(distance_max, next_candidate, next)
-                && read64(data, next_candidate) == next_word
+        } else {
+            let (long_candidate, long_tag) = long_get::<COMPACT>(long, tags, long_slot);
+            long_set::<COMPACT>(long, tags, long_slot, position, word);
+            if long_tag == (word >> 56) as u8
+                && reaches(distance_max, long_candidate, position)
+                && read64(data, long_candidate) == word
             {
-                (
-                    next,
-                    next_candidate,
-                    8 + common(data, next_candidate + 8, next + 8, end),
-                )
-            } else {
+                short_set::<COMPACT>(short, short_slot, position, word);
                 (
                     position,
-                    short_candidate,
-                    4 + common8(data, short_candidate + 4, position + 4, end),
+                    long_candidate,
+                    8 + common(data, long_candidate + 8, position + 8, end),
                 )
+            } else {
+                let (short_candidate, short_tag) = short_get::<COMPACT>(short, short_slot);
+                short_set::<COMPACT>(short, short_slot, position, word);
+                if (!COMPACT || short_tag == (word as u32 >> 24) as u8)
+                    && reaches(distance_max, short_candidate, position)
+                    && read32(data, short_candidate) == word as u32
+                {
+                    let next = position + 1;
+                    let next_word = read64(data, next);
+                    let next_slot = hash(next_word, LONG_MATCH, long_log);
+                    let (next_candidate, next_tag) = long_get::<COMPACT>(long, tags, next_slot);
+                    long_set::<COMPACT>(long, tags, next_slot, next, next_word);
+                    if next_tag == (next_word >> 56) as u8
+                        && reaches(distance_max, next_candidate, next)
+                        && read64(data, next_candidate) == next_word
+                    {
+                        (
+                            next,
+                            next_candidate,
+                            8 + common(data, next_candidate + 8, next + 8, end),
+                        )
+                    } else {
+                        (
+                            position,
+                            short_candidate,
+                            4 + common8(data, short_candidate + 4, position + 4, end),
+                        )
+                    }
+                } else {
+                    position += (position.wrapping_sub(anchor) >> SEARCH_STRENGTH) + 1;
+                    continue;
+                }
             }
-        } else {
-            position += (position.wrapping_sub(anchor) >> SEARCH_STRENGTH) + 1;
-            continue;
         };
         let (mut at, mut earlier, mut length) = (at, earlier, length);
         while at > anchor && earlier > 0 && data[at - 1] == data[earlier - 1] {
