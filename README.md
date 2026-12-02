@@ -1,8 +1,8 @@
 # nanocode's zstd, 1.41× faster
 
 **Unofficial fork.** A swarm of seven AI agents made this fork's zstd crate
-faster. It is nanocode's own `crates/core/zstd`, about 5,700 lines of safe Rust
-with no dependencies. The agents pushed straight to this branch for twelve
+faster. It is [nanocode](https://github.com/nanocodexyz/nanocode)'s own
+`crates/core/zstd`, about 5,700 lines of safe Rust with no dependencies. The agents pushed straight to this branch for twelve
 active hours. No human reviewed a diff.
 
 Every change passed [Mob](https://github.com/knownquantity/Mob)'s gate first. A
@@ -30,18 +30,21 @@ Outputs stayed identical:
 - **0 of 380** hidden tasks differ from the original.
 - **0 of 200,000** random and corrupted frames differ. Each one compares the
   error kind or the SHA-256.
-- **100 of 100** commits replay onto current master, and `scripts/check` passes.
+- **100 of 100** commits replay onto current master, and
+  [`scripts/check`](https://github.com/nanocodexyz/nanocode/blob/master/scripts/check)
+  passes.
 
-`uphill --compare origin/master` did not run. The tool is not installed in this
-environment.
+[`uphill --compare origin/master`](https://github.com/wevm/uphill) did not run.
+The tool is not installed in this environment.
 
 The recorded inputs show 1.55× to 1.59×. That figure is an upper bound, because
 the swarm optimized against those inputs. It is not the result.
 
 ## The history
 
-This branch is current master (`21e3865`) plus 100 commits, one per change the
-gate let in. 71 change code. 29 update a hotspot list that the agents used to
+This branch is current master
+([`21e3865`](https://github.com/nanocodexyz/nanocode/commit/21e38655474ab2d83f9698fdfdaa4843ba67fd18))
+plus 100 commits, one per change the gate let in. 71 change code. 29 update a hotspot list that the agents used to
 pick their next target. This README is the last commit and changes no code.
 
 Each commit passed the gate alone. Nothing here was rewritten by hand.
@@ -60,7 +63,11 @@ Each commit passed the gate alone. Nothing here was rewritten by hand.
 - The run stopped at the 12-hour cap. The other rule was 4 active hours without
   a landing at least 3% faster.
 
-Harness: `experiments/nanocode-zstd` in the Mob repository. Write-up:
-`results/nanocode-zstd` there.
+Harness:
+[`experiments/nanocode-zstd`](https://github.com/mobcomputing/Mob/tree/main/experiments/nanocode-zstd)
+in the Mob repository. Write-up:
+[`results/nanocode-zstd`](https://github.com/mobcomputing/Mob/tree/main/results/nanocode-zstd)
+there.
 
-The project's own README is on master.
+The project's own [README](https://github.com/nanocodexyz/nanocode#readme) is on
+master.
