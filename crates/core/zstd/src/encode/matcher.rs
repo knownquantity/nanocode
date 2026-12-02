@@ -43,12 +43,12 @@ const fn hash_window(word: u64, bytes: u32, log: u32) -> usize {
 
 #[inline]
 const fn entry(position: usize, word: u64) -> u64 {
-    position as u64 | (word << 32)
+    (position as u64) << 32 | (word as u32 as u64)
 }
 
 #[inline]
 const fn entry_position(entry: u64) -> usize {
-    entry as u32 as usize
+    (entry >> 32) as usize
 }
 
 const POSITION_MASK: u32 = 0x00FF_FFFF;
@@ -258,7 +258,7 @@ impl Matcher {
         match &mut self.tables {
             Tables::Fast(table) => {
                 if data.len() >= HASH_READ_SIZE {
-                    table.fill(u64::from(read32(data, 0)) << 32);
+                    table.fill(u64::from(read32(data, 0)));
                 }
                 for position in 0..last {
                     let word = read64(data, position);
@@ -372,7 +372,7 @@ fn fast(
         let word = read64(data, position);
         let slot = hash_window(word, bytes, hash_log) & mask;
         let candidate = entry_position(long[slot]);
-        let tag = (long[slot] >> 32) as u32;
+        let tag = long[slot] as u32;
         long[slot] = entry(position, word);
         let first = emitter.repeats[0];
         if repeat_word(
